@@ -84,44 +84,52 @@ public class AuthService : IAuthService
             IsActive = !wantsClinicAdmin // ClinicAdmin requires SystemAdmin approval
         };
 
-        await using var tx = await _db.Database.BeginTransactionAsync(ct);
-        try
+        ApiResponse<AuthResponse>? earlyFailure = null;
+        var strategy = _db.Database.CreateExecutionStrategy();
+        await strategy.ExecuteAsync(async () =>
         {
-            var createResult = await _userManager.CreateAsync(user, request.Password);
-            if (!createResult.Succeeded)
+            await using var tx = await _db.Database.BeginTransactionAsync(ct);
+            try
             {
-                await tx.RollbackAsync(ct);
-                var errors = createResult.Errors.Select(e => e.Description).ToList();
-                return ApiResponse<AuthResponse>.Fail("User creation failed.", errors);
-            }
-
-            var roleResult = await _userManager.AddToRoleAsync(user, primaryRole);
-            if (!roleResult.Succeeded)
-            {
-                await tx.RollbackAsync(ct);
-                var errors = roleResult.Errors.Select(e => e.Description).ToList();
-                return ApiResponse<AuthResponse>.Fail("Role assignment failed.", errors);
-            }
-
-            // For Patients, create a Patient row automatically.
-            if (!wantsClinicAdmin)
-            {
-                _db.Patients.Add(new Domain.Patients.Patient
+                var createResult = await _userManager.CreateAsync(user, request.Password);
+                if (!createResult.Succeeded)
                 {
-                    UserId = user.Id,
-                    RegistrationDate = DateTime.UtcNow,
-                    MedicalRecordNumber = $"MRN-{DateTime.UtcNow:yyyyMMdd}-{Guid.NewGuid().ToString("N")[..8].ToUpperInvariant()}"
-                });
-                await _db.SaveChangesAsync(ct);
-            }
+                    await tx.RollbackAsync(ct);
+                    var errors = createResult.Errors.Select(e => e.Description).ToList();
+                    earlyFailure = ApiResponse<AuthResponse>.Fail("User creation failed.", errors);
+                    return;
+                }
 
-            await tx.CommitAsync(ct);
-        }
-        catch
-        {
-            await tx.RollbackAsync(ct);
-            throw;
-        }
+                var roleResult = await _userManager.AddToRoleAsync(user, primaryRole);
+                if (!roleResult.Succeeded)
+                {
+                    await tx.RollbackAsync(ct);
+                    var errors = roleResult.Errors.Select(e => e.Description).ToList();
+                    earlyFailure = ApiResponse<AuthResponse>.Fail("Role assignment failed.", errors);
+                    return;
+                }
+
+                // For Patients, create a Patient row automatically.
+                if (!wantsClinicAdmin)
+                {
+                    _db.Patients.Add(new Domain.Patients.Patient
+                    {
+                        UserId = user.Id,
+                        RegistrationDate = DateTime.UtcNow,
+                        MedicalRecordNumber = $"MRN-{DateTime.UtcNow:yyyyMMdd}-{Guid.NewGuid().ToString("N")[..8].ToUpperInvariant()}"
+                    });
+                    await _db.SaveChangesAsync(ct);
+                }
+
+                await tx.CommitAsync(ct);
+            }
+            catch
+            {
+                await tx.RollbackAsync(ct);
+                throw;
+            }
+        });
+        if (earlyFailure != null) return earlyFailure;
 
         // Do not issue active tokens for unapproved ClinicAdmin accounts.
         if (wantsClinicAdmin)

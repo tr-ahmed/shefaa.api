@@ -209,23 +209,28 @@ public class ClinicService : IClinicService
             CreatedBy = currentUserId
         };
 
-        ClinicStaff entity;
-        await using (var tx = await _db.Database.BeginTransactionAsync(ct))
+        ClinicStaff? entity = null;
+        ApiResponse<ClinicStaffDto>? earlyFailure = null;
+        var strategy = _db.Database.CreateExecutionStrategy();
+        await strategy.ExecuteAsync(async () =>
         {
+            await using var tx = await _db.Database.BeginTransactionAsync(ct);
             try
             {
                 var userResult = await _userManager.CreateAsync(user, request.Password);
                 if (!userResult.Succeeded)
                 {
                     await tx.RollbackAsync(ct);
-                    return ApiResponse<ClinicStaffDto>.Fail("User creation failed.", userResult.Errors.Select(e => e.Description).ToArray());
+                    earlyFailure = ApiResponse<ClinicStaffDto>.Fail("User creation failed.", userResult.Errors.Select(e => e.Description).ToArray());
+                    return;
                 }
 
                 var roleResult = await _userManager.AddToRoleAsync(user, "ClinicStaff");
                 if (!roleResult.Succeeded)
                 {
                     await tx.RollbackAsync(ct);
-                    return ApiResponse<ClinicStaffDto>.Fail("Role assignment failed.", roleResult.Errors.Select(e => e.Description).ToArray());
+                    earlyFailure = ApiResponse<ClinicStaffDto>.Fail("Role assignment failed.", roleResult.Errors.Select(e => e.Description).ToArray());
+                    return;
                 }
 
                 entity = new ClinicStaff
@@ -246,10 +251,11 @@ public class ClinicService : IClinicService
                 await tx.RollbackAsync(ct);
                 throw;
             }
-        }
+        });
+        if (earlyFailure != null) return earlyFailure;
 
         var dto = await _db.ClinicStaff.AsNoTracking()
-            .Where(s => s.Id == entity.Id)
+            .Where(s => s.Id == entity!.Id)
             .Select(s => new ClinicStaffDto
             {
                 Id = s.Id,

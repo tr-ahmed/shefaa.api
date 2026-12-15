@@ -205,96 +205,100 @@ public class AppointmentService : IAppointmentService
         if (onTimeOff)
             return ApiResponse<AppointmentDto>.Fail("Doctor is on time off during this slot.", "DOCTOR_ON_TIME_OFF");
 
-        Appointment appointment;
-        Notification doctorNotification;
-        Notification patientNotification;
+        Appointment? appointment = null;
+        Notification? doctorNotification = null;
+        Notification? patientNotification = null;
+        ApiResponse<AppointmentDto>? earlyFailure = null;
 
         var useTx = _db.Database.IsRelational();
-        var tx = useTx ? await _db.Database.BeginTransactionAsync(ct) : null;
-        try
+        var strategy = _db.Database.CreateExecutionStrategy();
+        await strategy.ExecuteAsync(async () =>
         {
-            // Conflict check inside transaction
-            var conflict = await _db.Appointments.AnyAsync(a =>
-                a.DoctorId == request.DoctorId
-                && a.Status != AppointmentStatus.Cancelled
-                && a.Status != AppointmentStatus.NoShow
-                && a.ScheduledStart < endUtc
-                && a.ScheduledEnd > startUtc, ct);
-            if (conflict)
+            await using var tx = useTx ? await _db.Database.BeginTransactionAsync(ct) : null;
+            try
+            {
+                // Conflict check inside transaction
+                var conflict = await _db.Appointments.AnyAsync(a =>
+                    a.DoctorId == request.DoctorId
+                    && a.Status != AppointmentStatus.Cancelled
+                    && a.Status != AppointmentStatus.NoShow
+                    && a.ScheduledStart < endUtc
+                    && a.ScheduledEnd > startUtc, ct);
+                if (conflict)
+                {
+                    if (tx != null) await tx.RollbackAsync(ct);
+                    earlyFailure = ApiResponse<AppointmentDto>.Fail("This time slot is already booked.", "SLOT_TAKEN");
+                    return;
+                }
+
+                var confirmationCode = GenerateConfirmationCode();
+                appointment = new Appointment
+                {
+                    PatientId = patient.Id,
+                    DoctorId = request.DoctorId,
+                    ClinicId = request.ClinicId,
+                    ScheduledStart = startUtc,
+                    ScheduledEnd = endUtc,
+                    Status = AppointmentStatus.Pending,
+                    ReasonForVisit = request.ReasonForVisit,
+                    PatientNotes = request.PatientNotes,
+                    ConsultationFee = doctor.DefaultConsultationFee,
+                    PaymentMethod = request.PaymentMethod,
+                    IsPaid = false,
+                    ConfirmationCode = confirmationCode,
+                    IsTelemedicine = request.IsTelemedicine,
+                    TelemedicineUrl = request.IsTelemedicine ? $"https://meet.jit.si/Shefaa-{confirmationCode}" : null,
+                    CreatedBy = currentUserId
+                };
+                _db.Appointments.Add(appointment);
+                _db.AppointmentStatusHistories.Add(new AppointmentStatusHistory
+                {
+                    Appointment = appointment,
+                    ToStatus = AppointmentStatus.Pending,
+                    ChangedBy = currentUserId,
+                    Notes = request.IsTelemedicine ? "Telemedicine appointment created." : "Appointment created."
+                });
+
+                // Save first so the appointment.Id is assigned, then add notifications referencing it.
+                await _db.SaveChangesAsync(ct);
+
+                doctorNotification = new Notification
+                {
+                    UserId = doctor.UserId,
+                    Type = NotificationType.AppointmentCreated,
+                    Title = request.IsTelemedicine ? "New telemedicine request" : "New appointment request",
+                    Message = $"{patient.User!.FirstName} {patient.User.LastName} booked an appointment on {startUtc:yyyy-MM-dd HH:mm}.",
+                    AppointmentId = appointment.Id,
+                    SentAt = DateTime.UtcNow
+                };
+                _db.Notifications.Add(doctorNotification);
+
+                patientNotification = new Notification
+                {
+                    UserId = currentUserId,
+                    Type = NotificationType.AppointmentCreated,
+                    Title = "Appointment pending confirmation",
+                    Message = $"Your appointment with Dr. {doctor.User!.FirstName} {doctor.User.LastName} is pending confirmation.",
+                    AppointmentId = appointment.Id,
+                    SentAt = DateTime.UtcNow
+                };
+                _db.Notifications.Add(patientNotification);
+
+                await _db.SaveChangesAsync(ct);
+                if (tx != null) await tx.CommitAsync(ct);
+            }
+            catch
             {
                 if (tx != null) await tx.RollbackAsync(ct);
-                return ApiResponse<AppointmentDto>.Fail("This time slot is already booked.", "SLOT_TAKEN");
+                throw;
             }
+        });
 
-            var confirmationCode = GenerateConfirmationCode();
-            appointment = new Appointment
-            {
-                PatientId = patient.Id,
-                DoctorId = request.DoctorId,
-                ClinicId = request.ClinicId,
-                ScheduledStart = startUtc,
-                ScheduledEnd = endUtc,
-                Status = AppointmentStatus.Pending,
-                ReasonForVisit = request.ReasonForVisit,
-                PatientNotes = request.PatientNotes,
-                ConsultationFee = doctor.DefaultConsultationFee,
-                PaymentMethod = request.PaymentMethod,
-                IsPaid = false,
-                ConfirmationCode = confirmationCode,
-                IsTelemedicine = request.IsTelemedicine,
-                TelemedicineUrl = request.IsTelemedicine ? $"https://meet.jit.si/Shefaa-{confirmationCode}" : null,
-                CreatedBy = currentUserId
-            };
-            _db.Appointments.Add(appointment);
-            _db.AppointmentStatusHistories.Add(new AppointmentStatusHistory
-            {
-                Appointment = appointment,
-                ToStatus = AppointmentStatus.Pending,
-                ChangedBy = currentUserId,
-                Notes = request.IsTelemedicine ? "Telemedicine appointment created." : "Appointment created."
-            });
+        if (earlyFailure != null) return earlyFailure;
 
-            // Save first so the appointment.Id is assigned, then add notifications referencing it.
-            await _db.SaveChangesAsync(ct);
-
-            doctorNotification = new Notification
-            {
-                UserId = doctor.UserId,
-                Type = NotificationType.AppointmentCreated,
-                Title = request.IsTelemedicine ? "New telemedicine request" : "New appointment request",
-                Message = $"{patient.User!.FirstName} {patient.User.LastName} booked an appointment on {startUtc:yyyy-MM-dd HH:mm}.",
-                AppointmentId = appointment.Id,
-                SentAt = DateTime.UtcNow
-            };
-            _db.Notifications.Add(doctorNotification);
-
-            patientNotification = new Notification
-            {
-                UserId = currentUserId,
-                Type = NotificationType.AppointmentCreated,
-                Title = "Appointment pending confirmation",
-                Message = $"Your appointment with Dr. {doctor.User!.FirstName} {doctor.User.LastName} is pending confirmation.",
-                AppointmentId = appointment.Id,
-                SentAt = DateTime.UtcNow
-            };
-            _db.Notifications.Add(patientNotification);
-
-            await _db.SaveChangesAsync(ct);
-            if (tx != null) await tx.CommitAsync(ct);
-        }
-        catch
-        {
-            if (tx != null) await tx.RollbackAsync(ct);
-            throw;
-        }
-        finally
-        {
-            if (tx != null) await tx.DisposeAsync();
-        }
-
-        await PushNotificationAsync(doctorNotification, ct);
-        await PushNotificationAsync(patientNotification, ct);
-        await _audit.LogAsync("Create", "Appointment", appointment.Id.ToString(), $"Booked with Doctor #{appointment.DoctorId} at Clinic #{appointment.ClinicId}", currentUserId, ct: ct);
+        await PushNotificationAsync(doctorNotification!, ct);
+        await PushNotificationAsync(patientNotification!, ct);
+        await _audit.LogAsync("Create", "Appointment", appointment!.Id.ToString(), $"Booked with Doctor #{appointment.DoctorId} at Clinic #{appointment.ClinicId}", currentUserId, ct: ct);
 
         var dto = await GetByIdAsync(appointment.Id, ct);
         return ApiResponse<AppointmentDto>.Ok(dto!, "Appointment created.");

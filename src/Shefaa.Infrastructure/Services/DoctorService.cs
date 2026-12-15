@@ -171,23 +171,28 @@ public class DoctorService : IDoctorService
             UserType = UserType.Doctor,
             EmailConfirmed = true
         };
-        Doctor doctor;
-        await using (var tx = await _db.Database.BeginTransactionAsync(ct))
+        Doctor? doctor = null;
+        ApiResponse<DoctorDto>? earlyFailure = null;
+        var strategy = _db.Database.CreateExecutionStrategy();
+        await strategy.ExecuteAsync(async () =>
         {
+            await using var tx = await _db.Database.BeginTransactionAsync(ct);
             try
             {
                 var createResult = await _userManager.CreateAsync(user, request.Password);
                 if (!createResult.Succeeded)
                 {
                     await tx.RollbackAsync(ct);
-                    return ApiResponse<DoctorDto>.Fail("User creation failed.", createResult.Errors.Select(e => e.Description).ToArray());
+                    earlyFailure = ApiResponse<DoctorDto>.Fail("User creation failed.", createResult.Errors.Select(e => e.Description).ToArray());
+                    return;
                 }
 
                 var roleResult = await _userManager.AddToRoleAsync(user, "Doctor");
                 if (!roleResult.Succeeded)
                 {
                     await tx.RollbackAsync(ct);
-                    return ApiResponse<DoctorDto>.Fail("Role assignment failed.", roleResult.Errors.Select(e => e.Description).ToArray());
+                    earlyFailure = ApiResponse<DoctorDto>.Fail("Role assignment failed.", roleResult.Errors.Select(e => e.Description).ToArray());
+                    return;
                 }
 
                 doctor = new Doctor
@@ -225,9 +230,10 @@ public class DoctorService : IDoctorService
                 await tx.RollbackAsync(ct);
                 throw;
             }
-        }
+        });
+        if (earlyFailure != null) return earlyFailure;
 
-        var dto = await GetByIdAsync(doctor.Id, ct);
+        var dto = await GetByIdAsync(doctor!.Id, ct);
         return ApiResponse<DoctorDto>.Ok(dto!, "Doctor profile created.");
     }
 
