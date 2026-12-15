@@ -64,7 +64,7 @@ public class AppointmentService : IAppointmentService
             .Include(a => a.Clinic)
             .AsQueryable();
 
-        // Role-based scoping: patients see their own only
+        // Strict role-based scoping
         if (!string.IsNullOrEmpty(filter.CurrentUserId))
         {
             var role = filter.CurrentUserRole ?? "";
@@ -85,6 +85,24 @@ public class AppointmentService : IAppointmentService
                     .FirstOrDefaultAsync(ct);
                 if (doctorId == null) return new PagedResult<AppointmentDto> { Page = page, PageSize = pageSize };
                 query = query.Where(a => a.DoctorId == doctorId.Value);
+            }
+            else if (role == "ClinicAdmin")
+            {
+                var ownedClinicIds = await _db.Clinics.AsNoTracking()
+                    .Where(c => c.OwnerUserId == filter.CurrentUserId && !c.IsDeleted)
+                    .Select(c => c.Id)
+                    .ToListAsync(ct);
+                if (ownedClinicIds.Count == 0) return new PagedResult<AppointmentDto> { Page = page, PageSize = pageSize };
+                query = query.Where(a => ownedClinicIds.Contains(a.ClinicId));
+            }
+            else if (role == "ClinicStaff")
+            {
+                var staffClinicIds = await _db.ClinicStaff.AsNoTracking()
+                    .Where(s => s.UserId == filter.CurrentUserId && s.IsActive && !s.IsDeleted)
+                    .Select(s => s.ClinicId)
+                    .ToListAsync(ct);
+                if (staffClinicIds.Count == 0) return new PagedResult<AppointmentDto> { Page = page, PageSize = pageSize };
+                query = query.Where(a => staffClinicIds.Contains(a.ClinicId));
             }
         }
 

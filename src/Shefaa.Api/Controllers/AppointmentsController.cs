@@ -34,6 +34,14 @@ public class AppointmentsController : ControllerBase
         [FromQuery] DateTime? toDate = null,
         CancellationToken ct = default)
     {
+        var roles = User.GetRoles();
+        var effectiveRole = roles.Contains("SystemAdmin") ? "SystemAdmin"
+            : roles.Contains("ClinicAdmin") ? "ClinicAdmin"
+            : roles.Contains("ClinicStaff") ? "ClinicStaff"
+            : roles.Contains("Doctor") ? "Doctor"
+            : roles.Contains("Patient") ? "Patient"
+            : roles.FirstOrDefault();
+
         var filter = new AppointmentQueryFilter
         {
             PatientId = patientId,
@@ -43,7 +51,7 @@ public class AppointmentsController : ControllerBase
             FromDate = fromDate,
             ToDate = toDate,
             CurrentUserId = User.GetUserId(),
-            CurrentUserRole = User.GetRoles().FirstOrDefault()
+            CurrentUserRole = effectiveRole
         };
         var result = await _svc.GetPagedAsync(page, pageSize, filter, ct);
         return Ok(result);
