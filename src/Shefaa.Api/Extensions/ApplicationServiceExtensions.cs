@@ -88,6 +88,16 @@ public static class ApplicationServiceExtensions
             else
             {
                 await db.Database.MigrateAsync();
+
+                // Repair any historical schema drift on Appointments payment columns (idempotent)
+                await db.Database.ExecuteSqlRawAsync(@"
+                    IF COL_LENGTH('Appointments', 'PaymentMethod') IS NULL
+                        ALTER TABLE [Appointments] ADD [PaymentMethod] int NULL;
+                    IF COL_LENGTH('Appointments', 'PaymentDate') IS NULL
+                        ALTER TABLE [Appointments] ADD [PaymentDate] datetime2 NULL;
+                    IF COL_LENGTH('Appointments', 'PaymentReference') IS NULL
+                        ALTER TABLE [Appointments] ADD [PaymentReference] nvarchar(200) NULL;
+                ");
             }
 
             // Roles are seeded via EF Core configuration; ensure they exist (idempotent).
