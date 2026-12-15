@@ -101,9 +101,10 @@ public static class ApplicationServiceExtensions
                 }
             }
 
-            // Default admin
+            // Default admin — ensure exists AND has SystemAdmin role
             const string adminEmail = "admin@shefaa.local";
-            if (await userManager.FindByEmailAsync(adminEmail) == null)
+            var existingAdmin = await userManager.FindByEmailAsync(adminEmail);
+            if (existingAdmin == null)
             {
                 var admin = new ApplicationUser
                 {
@@ -112,7 +113,8 @@ public static class ApplicationServiceExtensions
                     FirstName = "System",
                     LastName = "Admin",
                     UserType = UserType.SystemAdmin,
-                    EmailConfirmed = true
+                    EmailConfirmed = true,
+                    IsActive = true
                 };
                 var result = await userManager.CreateAsync(admin, "Admin@1234");
                 if (result.Succeeded)
@@ -123,6 +125,42 @@ public static class ApplicationServiceExtensions
                 else
                 {
                     logger.LogWarning("Failed to seed admin: {Errors}", string.Join(", ", result.Errors.Select(e => e.Description)));
+                }
+            }
+            else
+            {
+                if (existingAdmin.UserType != UserType.SystemAdmin || !existingAdmin.IsActive)
+                {
+                    existingAdmin.UserType = UserType.SystemAdmin;
+                    existingAdmin.IsActive = true;
+                    await userManager.UpdateAsync(existingAdmin);
+                }
+                if (!await userManager.IsInRoleAsync(existingAdmin, "SystemAdmin"))
+                {
+                    await userManager.AddToRoleAsync(existingAdmin, "SystemAdmin");
+                    logger.LogInformation("Restored SystemAdmin role for {Email}", adminEmail);
+                }
+            }
+
+            // Dedicated backup SystemAdmin account
+            const string superAdminEmail = "superadmin@shefaa.local";
+            if (await userManager.FindByEmailAsync(superAdminEmail) == null)
+            {
+                var superAdmin = new ApplicationUser
+                {
+                    UserName = superAdminEmail,
+                    Email = superAdminEmail,
+                    FirstName = "Super",
+                    LastName = "Admin",
+                    UserType = UserType.SystemAdmin,
+                    EmailConfirmed = true,
+                    IsActive = true
+                };
+                var res = await userManager.CreateAsync(superAdmin, "Admin@1234");
+                if (res.Succeeded)
+                {
+                    await userManager.AddToRoleAsync(superAdmin, "SystemAdmin");
+                    logger.LogInformation("Seeded backup admin user: {Email}", superAdminEmail);
                 }
             }
 
