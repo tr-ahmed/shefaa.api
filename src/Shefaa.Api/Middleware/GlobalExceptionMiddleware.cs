@@ -61,10 +61,11 @@ public class GlobalExceptionMiddleware
         context.Response.ContentType = "application/json";
         context.Response.StatusCode = (int)status;
 
+        var showDetails = _env.IsDevelopment() || context.User.IsInRole("SystemAdmin");
         var response = ApiResponse.Fail(
             status == HttpStatusCode.InternalServerError ? "An unexpected error occurred." : ex.Message,
-            _env.IsDevelopment() && status == HttpStatusCode.InternalServerError
-                ? new[] { ex.GetType().Name, ex.Message, ex.StackTrace ?? string.Empty }
+            showDetails && status == HttpStatusCode.InternalServerError
+                ? new[] { ex.GetType().Name, ex.Message, ex.InnerException?.Message ?? string.Empty }
                 : Array.Empty<string>()
         );
 
