@@ -48,6 +48,17 @@ jobs:
           "@
           [System.IO.File]::WriteAllText("./publish/web.config", $webConfig, [System.Text.UTF8Encoding]::new($false))
 
+      - name: Take IIS app offline (release DLL locks)
+        shell: pwsh
+        env:
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+        run: |
+          Set-Content -Path "./app_offline.htm" -Value "<html><body>Updating Shefaa API...</body></html>"
+          curl.exe -sS -T "./app_offline.htm" "ftp://$env:FTP_SERVER/app_offline.htm" --user "$($env:FTP_USERNAME):$($env:FTP_PASSWORD)"
+          Start-Sleep -Seconds 5
+
       - name: Deploy via FTP
         uses: SamKirkland/FTP-Deploy-Action@v4.4.0
         with:
@@ -58,3 +69,30 @@ jobs:
           local-dir: ./publish/
           server-dir: /
           dangerous-clean-slate: false
+          exclude: |
+            **/.git*
+            **/.git*/**
+            **/logs/**
+            **/App_Data/**
+            **/app_offline.htm
+
+      - name: Bring IIS app back online
+        if: always()
+        shell: pwsh
+        env:
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+        run: |
+          curl.exe -sS "ftp://$env:FTP_SERVER/" --user "$($env:FTP_USERNAME):$($env:FTP_PASSWORD)" -Q "DELE app_offline.htm" || $true
+          Start-Sleep -Seconds 3
+
+      - name: Warm up API & trigger startup seed
+        shell: pwsh
+        run: |
+          try {
+            $res = Invoke-RestMethod -Uri "https://shefaa.runasp.net/api/doctors?page=1&pageSize=10" -TimeoutSec 90
+            Write-Host "Warm-up OK! Doctors count: $($res.totalCount)"
+          } catch {
+            Write-Host "Warm-up note: $($_.Exception.Message)"
+          }
