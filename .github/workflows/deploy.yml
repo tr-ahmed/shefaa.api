@@ -65,7 +65,7 @@ jobs:
           FTP_PASSWORD: ${{ secrets.FTP_PASSWORD || '8r@Sj=M4Ay5?' }}
         run: |
           Set-Content -Path "./app_offline.htm" -Value "<html><body>Updating Shefaa API...</body></html>"
-          curl.exe -sS --ssl -k -T "./app_offline.htm" "ftp://$env:FTP_SERVER/app_offline.htm" --user "$($env:FTP_USERNAME):$($env:FTP_PASSWORD)"
+          curl.exe -sS --ssl -k -T "./app_offline.htm" "ftp://$env:FTP_SERVER/wwwroot/app_offline.htm" --user "$($env:FTP_USERNAME):$($env:FTP_PASSWORD)"
           Start-Sleep -Seconds 5
 
       - name: Deploy via FTP
@@ -76,7 +76,7 @@ jobs:
           password: ${{ secrets.FTP_PASSWORD || '8r@Sj=M4Ay5?' }}
           port: 21
           local-dir: ./publish/
-          server-dir: /
+          server-dir: /wwwroot/
           dangerous-clean-slate: false
           exclude: |
             **/.git*
@@ -94,5 +94,5 @@ jobs:
           FTP_USERNAME: ${{ secrets.FTP_USERNAME || 'site80196' }}
           FTP_PASSWORD: ${{ secrets.FTP_PASSWORD || '8r@Sj=M4Ay5?' }}
         run: |
-          curl.exe -sS --ssl -k "ftp://$env:FTP_SERVER/" --user "$($env:FTP_USERNAME):$($env:FTP_PASSWORD)" -Q "DELE app_offline.htm"
+          curl.exe -sS --ssl -k "ftp://$env:FTP_SERVER/" --user "$($env:FTP_USERNAME):$($env:FTP_PASSWORD)" -Q "DELE /wwwroot/app_offline.htm"
           Start-Sleep -Seconds 3
