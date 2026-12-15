@@ -60,9 +60,9 @@ jobs:
         continue-on-error: true
         shell: pwsh
         env:
-          FTP_SERVER: ${{ secrets.FTP_SERVER || 'site80073.siteasp.net' }}
-          FTP_USERNAME: ${{ secrets.FTP_USERNAME || 'site80073' }}
-          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD || '6Wd!f8=S9_Po' }}
+          FTP_SERVER: ${{ secrets.FTP_SERVER || 'site80196.siteasp.net' }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME || 'site80196' }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD || '8r@Sj=M4Ay5?' }}
         run: |
           Set-Content -Path "./app_offline.htm" -Value "<html><body>Updating Shefaa API...</body></html>"
           curl.exe -sS --ssl -k -T "./app_offline.htm" "ftp://$env:FTP_SERVER/app_offline.htm" --user "$($env:FTP_USERNAME):$($env:FTP_PASSWORD)"
@@ -71,9 +71,9 @@ jobs:
       - name: Deploy via FTP
         uses: SamKirkland/FTP-Deploy-Action@v4.4.0
         with:
-          server: ${{ secrets.FTP_SERVER || 'site80073.siteasp.net' }}
-          username: ${{ secrets.FTP_USERNAME || 'site80073' }}
-          password: ${{ secrets.FTP_PASSWORD || '6Wd!f8=S9_Po' }}
+          server: ${{ secrets.FTP_SERVER || 'site80196.siteasp.net' }}
+          username: ${{ secrets.FTP_USERNAME || 'site80196' }}
+          password: ${{ secrets.FTP_PASSWORD || '8r@Sj=M4Ay5?' }}
           port: 21
           local-dir: ./publish/
           server-dir: /
@@ -90,9 +90,9 @@ jobs:
         continue-on-error: true
         shell: pwsh
         env:
-          FTP_SERVER: ${{ secrets.FTP_SERVER || 'site80073.siteasp.net' }}
-          FTP_USERNAME: ${{ secrets.FTP_USERNAME || 'site80073' }}
-          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD || '6Wd!f8=S9_Po' }}
+          FTP_SERVER: ${{ secrets.FTP_SERVER || 'site80196.siteasp.net' }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME || 'site80196' }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD || '8r@Sj=M4Ay5?' }}
         run: |
           curl.exe -sS --ssl -k "ftp://$env:FTP_SERVER/" --user "$($env:FTP_USERNAME):$($env:FTP_PASSWORD)" -Q "DELE app_offline.htm"
           Start-Sleep -Seconds 3
