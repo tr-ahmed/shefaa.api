@@ -183,7 +183,10 @@ public static class ServiceCollectionExtensions
         {
             options.AddPolicy("ShefaaCorsPolicy", policy =>
             {
-                policy.WithOrigins(allowedOrigins)
+                policy.SetIsOriginAllowed(origin =>
+                    allowedOrigins.Contains(origin, StringComparer.OrdinalIgnoreCase)
+                    || origin.EndsWith(".vercel.app", StringComparison.OrdinalIgnoreCase)
+                    || origin.EndsWith(".netlify.app", StringComparison.OrdinalIgnoreCase))
                     .AllowAnyHeader()
                     .AllowAnyMethod()
                     .AllowCredentials();
