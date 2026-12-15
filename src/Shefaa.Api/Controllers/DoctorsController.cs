@@ -23,9 +23,16 @@ public class DoctorsController : ControllerBase
         [FromQuery] int? specialtyId = null,
         [FromQuery] string? search = null,
         [FromQuery] bool availableOnly = true,
+        [FromQuery] int? clinicId = null,
+        [FromQuery] bool mineOnly = false,
         CancellationToken ct = default)
     {
-        var result = await _svc.GetPagedAsync(page, pageSize, specialtyId, search, availableOnly, ct);
+        string? ownerUserId = null;
+        if (mineOnly && User.IsInRole("ClinicAdmin") && !User.IsInRole("SystemAdmin"))
+        {
+            ownerUserId = User.GetUserId();
+        }
+        var result = await _svc.GetPagedAsync(page, pageSize, specialtyId, search, availableOnly, clinicId, ownerUserId, ct);
         return Ok(result);
     }
 

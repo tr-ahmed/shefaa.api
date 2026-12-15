@@ -3,6 +3,14 @@ using Shefaa.Domain.Enums;
 
 namespace Shefaa.Application.DTOs.Doctors;
 
+public class DoctorClinicBadgeDto
+{
+    public int Id { get; set; }
+    public string Name { get; set; } = string.Empty;
+    public string? NameAr { get; set; }
+    public bool IsPrimary { get; set; }
+}
+
 public class DoctorDto
 {
     public int Id { get; set; }
@@ -13,6 +21,7 @@ public class DoctorDto
     public string? ProfileImageUrl { get; set; }
     public int SpecialtyId { get; set; }
     public string SpecialtyName { get; set; } = string.Empty;
+    public string? SpecialtyNameAr { get; set; }
     public string LicenseNumber { get; set; } = string.Empty;
     public int YearsOfExperience { get; set; }
     public string? Biography { get; set; }
@@ -23,6 +32,7 @@ public class DoctorDto
     public int TotalReviews { get; set; }
     public bool IsAvailableForBooking { get; set; }
     public bool IsActive { get; set; }
+    public List<DoctorClinicBadgeDto> Clinics { get; set; } = new();
 }
 
 public class CreateDoctorRequest
@@ -65,6 +75,9 @@ public class CreateDoctorRequest
 
     [Range(5, 240)]
     public int DefaultAppointmentDurationMinutes { get; set; } = 30;
+
+    /// <summary>Optional facility/clinic ID to immediately link this doctor upon creation.</summary>
+    public int? ClinicId { get; set; }
 }
 
 public class UpdateDoctorRequest
@@ -90,6 +103,9 @@ public class UpdateDoctorRequest
 
     public bool IsAvailableForBooking { get; set; } = true;
     public bool IsActive { get; set; } = true;
+
+    /// <summary>Optional facility/clinic ID to link this doctor to if not already linked.</summary>
+    public int? ClinicId { get; set; }
 }
 
 public class TimeSlotDto

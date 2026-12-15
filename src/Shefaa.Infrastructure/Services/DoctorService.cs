@@ -6,6 +6,7 @@ using Shefaa.Application.DTOs.Clinics;
 using Shefaa.Application.DTOs.Doctors;
 using Shefaa.Application.DTOs.Schedules;
 using Shefaa.Application.Interfaces;
+using Shefaa.Domain.Clinics;
 using Shefaa.Domain.Doctors;
 using Shefaa.Domain.Enums;
 using Shefaa.Domain.Identity;
@@ -27,7 +28,7 @@ public class DoctorService : IDoctorService
         _http = http;
     }
 
-    public async Task<PagedResult<DoctorDto>> GetPagedAsync(int page, int pageSize, int? specialtyId, string? search, bool availableOnly, CancellationToken ct = default)
+    public async Task<PagedResult<DoctorDto>> GetPagedAsync(int page, int pageSize, int? specialtyId, string? search, bool availableOnly, int? clinicId = null, string? ownerUserId = null, CancellationToken ct = default)
     {
         page = Math.Max(1, page);
         pageSize = Math.Clamp(pageSize, 1, 200);
@@ -40,12 +41,17 @@ public class DoctorService : IDoctorService
 
         if (specialtyId.HasValue) query = query.Where(d => d.SpecialtyId == specialtyId.Value);
         if (availableOnly) query = query.Where(d => d.IsAvailableForBooking && d.IsActive);
+        if (clinicId.HasValue)
+            query = query.Where(d => d.ClinicMemberships.Any(cm => !cm.IsDeleted && cm.ClinicId == clinicId.Value));
+        if (!string.IsNullOrWhiteSpace(ownerUserId))
+            query = query.Where(d => d.ClinicMemberships.Any(cm => !cm.IsDeleted && cm.Clinic != null && !cm.Clinic.IsDeleted && cm.Clinic.OwnerUserId == ownerUserId));
         if (!string.IsNullOrWhiteSpace(search))
         {
             var term = search.Trim().ToLower();
             query = query.Where(d => d.User!.FirstName.ToLower().Contains(term)
                 || d.User.LastName.ToLower().Contains(term)
-                || d.Specialty!.Name.ToLower().Contains(term));
+                || d.Specialty!.Name.ToLower().Contains(term)
+                || (d.Specialty.NameAr != null && d.Specialty.NameAr.ToLower().Contains(term)));
         }
 
         var total = await query.CountAsync(ct);
@@ -64,6 +70,7 @@ public class DoctorService : IDoctorService
                 ProfileImageUrl = d.User.ProfileImageUrl,
                 SpecialtyId = d.SpecialtyId,
                 SpecialtyName = d.Specialty!.Name,
+                SpecialtyNameAr = d.Specialty.NameAr,
                 LicenseNumber = d.LicenseNumber,
                 YearsOfExperience = d.YearsOfExperience,
                 Biography = d.Biography,
@@ -73,7 +80,17 @@ public class DoctorService : IDoctorService
                 Rating = d.Rating,
                 TotalReviews = d.TotalReviews,
                 IsAvailableForBooking = d.IsAvailableForBooking,
-                IsActive = d.IsActive
+                IsActive = d.IsActive,
+                Clinics = d.ClinicMemberships
+                    .Where(cm => !cm.IsDeleted && cm.Clinic != null && !cm.Clinic.IsDeleted)
+                    .Select(cm => new DoctorClinicBadgeDto
+                    {
+                        Id = cm.ClinicId,
+                        Name = cm.Clinic!.Name,
+                        NameAr = cm.Clinic.NameAr,
+                        IsPrimary = cm.IsPrimary
+                    })
+                    .ToList()
             })
             .ToListAsync(ct);
 
@@ -99,6 +116,7 @@ public class DoctorService : IDoctorService
                 ProfileImageUrl = d.User.ProfileImageUrl,
                 SpecialtyId = d.SpecialtyId,
                 SpecialtyName = d.Specialty!.Name,
+                SpecialtyNameAr = d.Specialty.NameAr,
                 LicenseNumber = d.LicenseNumber,
                 YearsOfExperience = d.YearsOfExperience,
                 Biography = d.Biography,
@@ -108,7 +126,17 @@ public class DoctorService : IDoctorService
                 Rating = d.Rating,
                 TotalReviews = d.TotalReviews,
                 IsAvailableForBooking = d.IsAvailableForBooking,
-                IsActive = d.IsActive
+                IsActive = d.IsActive,
+                Clinics = d.ClinicMemberships
+                    .Where(cm => !cm.IsDeleted && cm.Clinic != null && !cm.Clinic.IsDeleted)
+                    .Select(cm => new DoctorClinicBadgeDto
+                    {
+                        Id = cm.ClinicId,
+                        Name = cm.Clinic!.Name,
+                        NameAr = cm.Clinic.NameAr,
+                        IsPrimary = cm.IsPrimary
+                    })
+                    .ToList()
             })
             .FirstOrDefaultAsync(ct);
     }
@@ -123,6 +151,13 @@ public class DoctorService : IDoctorService
 
         if (!await _db.Specialties.AnyAsync(s => s.Id == request.SpecialtyId, ct))
             return ApiResponse<DoctorDto>.Fail("Specialty not found.", "SPECIALTY_NOT_FOUND");
+
+        if (request.ClinicId.HasValue)
+        {
+            var clinic = await _db.Clinics.FirstOrDefaultAsync(c => c.Id == request.ClinicId.Value && !c.IsDeleted, ct);
+            if (clinic == null)
+                return ApiResponse<DoctorDto>.Fail("Selected clinic not found.", "CLINIC_NOT_FOUND");
+        }
 
         var user = new ApplicationUser
         {
@@ -170,6 +205,19 @@ public class DoctorService : IDoctorService
                 };
                 _db.Doctors.Add(doctor);
                 await _db.SaveChangesAsync(ct);
+
+                if (request.ClinicId.HasValue)
+                {
+                    _db.ClinicDoctors.Add(new ClinicDoctor
+                    {
+                        ClinicId = request.ClinicId.Value,
+                        DoctorId = doctor.Id,
+                        ConsultationFee = request.DefaultConsultationFee,
+                        IsPrimary = true
+                    });
+                    await _db.SaveChangesAsync(ct);
+                }
+
                 await tx.CommitAsync(ct);
             }
             catch
@@ -194,6 +242,13 @@ public class DoctorService : IDoctorService
         if (!await _db.Specialties.AnyAsync(s => s.Id == request.SpecialtyId, ct))
             return ApiResponse<DoctorDto>.Fail("Specialty not found.", "SPECIALTY_NOT_FOUND");
 
+        if (request.ClinicId.HasValue)
+        {
+            var clinic = await _db.Clinics.FirstOrDefaultAsync(c => c.Id == request.ClinicId.Value && !c.IsDeleted, ct);
+            if (clinic == null)
+                return ApiResponse<DoctorDto>.Fail("Selected clinic not found.", "CLINIC_NOT_FOUND");
+        }
+
         entity.SpecialtyId = request.SpecialtyId;
         entity.LicenseNumber = request.LicenseNumber;
         entity.YearsOfExperience = request.YearsOfExperience;
@@ -204,6 +259,22 @@ public class DoctorService : IDoctorService
         entity.IsAvailableForBooking = request.IsAvailableForBooking;
         entity.IsActive = request.IsActive;
         entity.UpdatedAt = DateTime.UtcNow;
+
+        if (request.ClinicId.HasValue)
+        {
+            var existingLink = await _db.ClinicDoctors
+                .FirstOrDefaultAsync(cd => cd.DoctorId == id && cd.ClinicId == request.ClinicId.Value && !cd.IsDeleted, ct);
+            if (existingLink == null)
+            {
+                _db.ClinicDoctors.Add(new ClinicDoctor
+                {
+                    ClinicId = request.ClinicId.Value,
+                    DoctorId = id,
+                    ConsultationFee = request.DefaultConsultationFee,
+                    IsPrimary = !await _db.ClinicDoctors.AnyAsync(cd => cd.DoctorId == id && !cd.IsDeleted, ct)
+                });
+            }
+        }
 
         await _db.SaveChangesAsync(ct);
         var dto = await GetByIdAsync(id, ct);

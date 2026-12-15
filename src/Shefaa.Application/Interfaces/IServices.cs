@@ -39,7 +39,7 @@ public interface IClinicService
 
 public interface IDoctorService
 {
-    Task<PagedResult<DoctorDto>> GetPagedAsync(int page, int pageSize, int? specialtyId, string? search, bool availableOnly, CancellationToken ct = default);
+    Task<PagedResult<DoctorDto>> GetPagedAsync(int page, int pageSize, int? specialtyId, string? search, bool availableOnly, int? clinicId = null, string? ownerUserId = null, CancellationToken ct = default);
     Task<DoctorDto?> GetByIdAsync(int id, CancellationToken ct = default);
     Task<DoctorDto?> GetByUserIdAsync(string userId, CancellationToken ct = default);
     Task<ApiResponse<DoctorDto>> CreateAsync(CreateDoctorRequest request, string currentUserId, CancellationToken ct = default);
