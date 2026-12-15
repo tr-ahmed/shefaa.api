@@ -125,6 +125,9 @@ public static class ApplicationServiceExtensions
                     logger.LogWarning("Failed to seed admin: {Errors}", string.Join(", ", result.Errors.Select(e => e.Description)));
                 }
             }
+
+            // Idempotent demo data seed (runs safely on startup; skips existing records)
+            await app.SeedDemoAsync();
         }
         catch (Exception ex)
         {

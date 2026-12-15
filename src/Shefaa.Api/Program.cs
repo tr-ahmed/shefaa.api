@@ -108,6 +108,11 @@ var app = builder.Build();
 // Run migrations + seed
 await app.SeedAsync();
 
+if (args.Contains("--seed-demo", StringComparer.OrdinalIgnoreCase))
+{
+    return 0;
+}
+
 // Pipeline
 app.UseMiddleware<GlobalExceptionMiddleware>();
 
