@@ -25,6 +25,19 @@ public static class ApplicationServiceExtensions
         configuration.GetSection("Smtp").Bind(smtpSettings);
         services.Configure<SmtpSettings>(configuration.GetSection("Smtp"));
 
+        var storageSettings = new StorageSettings();
+        configuration.GetSection("Storage").Bind(storageSettings);
+        services.Configure<StorageSettings>(configuration.GetSection("Storage"));
+
+        if (storageSettings.Provider.Equals("S3", StringComparison.OrdinalIgnoreCase))
+        {
+            services.AddHttpClient<IFileStorageService, S3FileStorageService>();
+        }
+        else
+        {
+            services.AddSingleton<IFileStorageService, LocalFileStorageService>();
+        }
+
         // Token service
         services.AddHttpContextAccessor();
         services.AddScoped<IJwtTokenService, JwtTokenService>();
@@ -42,6 +55,11 @@ public static class ApplicationServiceExtensions
         services.AddScoped<IAttachmentService, AttachmentService>();
         services.AddScoped<IReportingService, ReportingService>();
         services.AddScoped<IEmailService, EmailService>();
+        services.AddScoped<IAuditLogService, AuditLogService>();
+        services.AddScoped<IMessageService, MessageService>();
+
+        // Background workers
+        services.AddHostedService<AppointmentReminderBackgroundService>();
 
         return services;
     }

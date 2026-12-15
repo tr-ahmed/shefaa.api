@@ -2,8 +2,11 @@ using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Authorization;
 using Shefaa.Api.Extensions;
 using Shefaa.Api.Filters;
+using Shefaa.Api.Hubs;
 using Shefaa.Api.Middleware;
+using Shefaa.Api.Services;
 using Shefaa.Application.Common;
+using Shefaa.Application.Interfaces;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -14,6 +17,10 @@ builder.Services.AddShefaaJwtAuthentication(builder.Configuration);
 builder.Services.AddShefaaCors(builder.Configuration);
 builder.Services.AddShefaaSwagger();
 builder.Services.AddShefaaApplicationServices(builder.Configuration);
+
+// Real-time SignalR hub + notifier
+builder.Services.AddSignalR();
+builder.Services.AddSingleton<IRealtimeNotifier, SignalRRealtimeNotifier>();
 
 // Rate limiting
 builder.Services.AddRateLimiter(options =>
@@ -104,16 +111,7 @@ await app.SeedAsync();
 // Pipeline
 app.UseMiddleware<GlobalExceptionMiddleware>();
 
-if (app.Environment.IsDevelopment())
-{
-    app.UseSwagger();
-    app.UseSwaggerUI(c =>
-    {
-        c.SwaggerEndpoint("/swagger/v1/swagger.json", "Shefaa API v1");
-        c.RoutePrefix = "swagger";
-    });
-}
-else
+if (app.Environment.IsDevelopment() || builder.Configuration.GetValue<bool>("Swagger:Enabled"))
 {
     app.UseSwagger();
     app.UseSwaggerUI(c =>
@@ -126,25 +124,40 @@ else
 
 app.UseCors("ShefaaCorsPolicy");
 
-// Serve static files (uploaded attachments)
-app.UseStaticFiles();
-
 app.UseAuthentication();
 app.UseAuthorization();
 
 app.UseRateLimiter();
 
-app.MapControllers();
+app.MapControllers().RequireRateLimiting("general");
+app.MapHub<NotificationHub>("/hubs/notifications");
 
-// Health endpoint
-app.MapGet("/health", () => Results.Ok(new { status = "healthy", service = "Shefaa.Api", timestamp = DateTime.UtcNow }))
-    .AllowAnonymous();
+// Health endpoint with live DB check
+app.MapGet("/health", async (Shefaa.Infrastructure.Persistence.ShefaaDbContext db, CancellationToken ct) =>
+{
+    try
+    {
+        var canConnect = await db.Database.CanConnectAsync(ct);
+        return canConnect
+            ? Results.Ok(new { status = "healthy", database = "connected", service = "Shefaa.Api", timestamp = DateTime.UtcNow })
+            : Results.Json(new { status = "unhealthy", database = "disconnected", service = "Shefaa.Api", timestamp = DateTime.UtcNow }, statusCode: StatusCodes.Status503ServiceUnavailable);
+    }
+    catch
+    {
+        return Results.Json(new { status = "unhealthy", database = "error", service = "Shefaa.Api", timestamp = DateTime.UtcNow }, statusCode: StatusCodes.Status503ServiceUnavailable);
+    }
+}).AllowAnonymous();
 
-// One-off CLI: --reset-password email newPassword
+// One-off CLI: --reset-password <email> <newPassword>
 if (args.Length >= 1 && args[0] == "--reset-password")
 {
-    var email = args.Length > 1 ? args[1] : "admin@mail.com";
-    var newPwd = args.Length > 2 ? args[2] : "Doctor@123";
+    if (args.Length < 3)
+    {
+        Console.Error.WriteLine("Usage: --reset-password <email> <newPassword>");
+        return 1;
+    }
+    var email = args[1];
+    var newPwd = args[2];
     var conn = builder.Configuration.GetConnectionString("ShefaaConnection") ?? "";
     return await Shefaa.Api.Tools.ResetPasswordTool.RunAsync(email, newPwd, conn);
 }

@@ -51,10 +51,10 @@ jobs:
       - name: Deploy via FTP
         uses: SamKirkland/FTP-Deploy-Action@v4.4.0
         with:
-          server: site80073.siteasp.net
-          username: site80073
-          password: 6Wd!f8=S9_Po
+          server: ${{ secrets.FTP_SERVER }}
+          username: ${{ secrets.FTP_USERNAME }}
+          password: ${{ secrets.FTP_PASSWORD }}
           port: 21
           local-dir: ./publish/
           server-dir: /
-          dangerous-clean-slate: true
+          dangerous-clean-slate: false

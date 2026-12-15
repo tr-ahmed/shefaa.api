@@ -65,11 +65,9 @@ public class ReportsController : ControllerBase
     // ─── Comprehensive Admin Report ───
 
     [HttpGet("admin-report")]
+    [Authorize(Roles = "SystemAdmin")]
     public async Task<IActionResult> AdminReport([FromQuery] int months = 6, CancellationToken ct = default)
     {
-        if (User.IsInRole("ClinicAdmin"))
-            return Forbid();
-
         var data = await _reports.GetAdminReportAsync(months, ct);
         return Ok(data);
     }
@@ -103,16 +101,15 @@ public class ReportsController : ControllerBase
     // ─── Granular report endpoints ───
 
     [HttpGet("appointment-trends")]
+    [Authorize(Roles = "SystemAdmin")]
     public async Task<IActionResult> AppointmentTrends([FromQuery] int months = 6, CancellationToken ct = default)
     {
-        var clinicId = await ResolveClinicIdAsync();
-        var data = clinicId.HasValue
-            ? await _reports.GetAppointmentTrendsAsync(months, ct) // TODO: clinic-scoped version
-            : await _reports.GetAppointmentTrendsAsync(months, ct);
+        var data = await _reports.GetAppointmentTrendsAsync(months, ct);
         return Ok(data);
     }
 
     [HttpGet("specialty-stats")]
+    [Authorize(Roles = "SystemAdmin")]
     public async Task<IActionResult> SpecialtyStats(CancellationToken ct = default)
     {
         var data = await _reports.GetSpecialtyStatsAsync(ct);
@@ -120,6 +117,7 @@ public class ReportsController : ControllerBase
     }
 
     [HttpGet("patient-trends")]
+    [Authorize(Roles = "SystemAdmin")]
     public async Task<IActionResult> PatientTrends([FromQuery] int months = 6, CancellationToken ct = default)
     {
         var data = await _reports.GetPatientTrendsAsync(months, ct);
@@ -127,6 +125,7 @@ public class ReportsController : ControllerBase
     }
 
     [HttpGet("peak-hours")]
+    [Authorize(Roles = "SystemAdmin")]
     public async Task<IActionResult> PeakHours(CancellationToken ct = default)
     {
         var data = await _reports.GetPeakHoursAsync(ct);
@@ -134,6 +133,7 @@ public class ReportsController : ControllerBase
     }
 
     [HttpGet("day-of-week")]
+    [Authorize(Roles = "SystemAdmin")]
     public async Task<IActionResult> DayOfWeek(CancellationToken ct = default)
     {
         var data = await _reports.GetDayOfWeekStatsAsync(ct);
@@ -141,6 +141,7 @@ public class ReportsController : ControllerBase
     }
 
     [HttpGet("gender-distribution")]
+    [Authorize(Roles = "SystemAdmin")]
     public async Task<IActionResult> GenderDistribution(CancellationToken ct = default)
     {
         var data = await _reports.GetGenderDistributionAsync(ct);

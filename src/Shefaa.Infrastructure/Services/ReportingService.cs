@@ -30,7 +30,7 @@ public class ReportingService : IReportingService
         var startOfLastMonth = startOfMonth.AddMonths(-1);
         var endOfLastMonth = startOfMonth;
 
-        IQueryable<Domain.Appointments.Appointment> appts = _db.Appointments;
+        IQueryable<Domain.Appointments.Appointment> appts = _db.Appointments.AsNoTracking();
         if (clinicId.HasValue)
             appts = appts.Where(a => a.ClinicId == clinicId.Value);
 
@@ -129,7 +129,7 @@ public class ReportingService : IReportingService
     private async Task<List<TopDoctorDto>> GetTopDoctorsInternalAsync(int? clinicId, int count, CancellationToken ct)
     {
         count = Math.Clamp(count, 1, 50);
-        IQueryable<Domain.Appointments.Appointment> appts = _db.Appointments
+        IQueryable<Domain.Appointments.Appointment> appts = _db.Appointments.AsNoTracking()
             .Where(a => a.Status == AppointmentStatus.Completed);
 
         if (clinicId.HasValue)
@@ -171,21 +171,27 @@ public class ReportingService : IReportingService
         if (clinicId.HasValue)
             appts = appts.Where(a => a.ClinicId == clinicId.Value);
 
-        var data = await appts
-            .Select(a => new { a.ScheduledStart.Year, a.ScheduledStart.Month, Fee = a.ConsultationFee ?? 0m })
-            .ToListAsync(ct);
-
-        return data
-            .GroupBy(x => new { x.Year, x.Month })
-            .Select(g => new RevenueByMonthDto
+        var grouped = await appts
+            .GroupBy(a => new { a.ScheduledStart.Year, a.ScheduledStart.Month })
+            .Select(g => new
             {
-                Year = g.Key.Year,
-                Month = g.Key.Month,
-                Label = $"{g.Key.Year}-{g.Key.Month:D2}",
-                Revenue = g.Sum(x => x.Fee),
+                g.Key.Year,
+                g.Key.Month,
+                Revenue = g.Sum(a => a.ConsultationFee ?? 0m),
                 AppointmentCount = g.Count()
             })
             .OrderBy(r => r.Year).ThenBy(r => r.Month)
+            .ToListAsync(ct);
+
+        return grouped
+            .Select(g => new RevenueByMonthDto
+            {
+                Year = g.Year,
+                Month = g.Month,
+                Label = $"{g.Year}-{g.Month:D2}",
+                Revenue = g.Revenue,
+                AppointmentCount = g.AppointmentCount
+            })
             .ToList();
     }
 
@@ -226,13 +232,9 @@ public class ReportingService : IReportingService
         var revenue = await GetMonthlyRevenueInternalAsync(clinicId, months, ct);
         var doctorPerf = await GetDoctorPerformanceAsync(clinicId, ct);
 
-        var clinic = await _db.Clinics.FindAsync(clinicId);
+        var clinic = await _db.Clinics.AsNoTracking().FirstOrDefaultAsync(c => c.Id == clinicId, ct);
 
-        var apptsQuery = _db.Appointments.Where(a => a.ClinicId == clinicId);
-        var byStatus = await apptsQuery
-            .GroupBy(a => a.Status)
-            .Select(g => new StatusCountDto { Status = g.Key, Count = g.Count() })
-            .ToListAsync(ct);
+        var byStatus = summary.AppointmentsByStatus;
 
         return new ClinicReportDto
         {
@@ -275,48 +277,68 @@ public class ReportingService : IReportingService
         if (clinicId.HasValue)
             appts = appts.Where(a => a.ClinicId == clinicId.Value);
 
-        var data = await appts
-            .Select(a => new
+        var grouped = await appts
+            .GroupBy(a => new { a.ScheduledStart.Year, a.ScheduledStart.Month })
+            .Select(g => new
             {
-                a.ScheduledStart.Year,
-                a.ScheduledStart.Month,
-                a.Status
+                g.Key.Year,
+                g.Key.Month,
+                Total = g.Count(),
+                Completed = g.Count(a => a.Status == AppointmentStatus.Completed),
+                Cancelled = g.Count(a => a.Status == AppointmentStatus.Cancelled),
+                NoShow = g.Count(a => a.Status == AppointmentStatus.NoShow)
             })
+            .OrderBy(x => x.Year).ThenBy(x => x.Month)
             .ToListAsync(ct);
 
-        return data
-            .GroupBy(x => new { x.Year, x.Month })
+        return grouped
             .Select(g => new AppointmentTrendDto
             {
-                Label = $"{g.Key.Year}-{g.Key.Month:D2}",
-                Total = g.Count(),
-                Completed = g.Count(x => x.Status == AppointmentStatus.Completed),
-                Cancelled = g.Count(x => x.Status == AppointmentStatus.Cancelled),
-                NoShow = g.Count(x => x.Status == AppointmentStatus.NoShow)
+                Label = $"{g.Year}-{g.Month:D2}",
+                Total = g.Total,
+                Completed = g.Completed,
+                Cancelled = g.Cancelled,
+                NoShow = g.NoShow
             })
-            .OrderBy(t => t.Label)
             .ToList();
     }
 
     // ─── Specialty Stats ───
     public async Task<List<SpecialtyStatsDto>> GetSpecialtyStatsAsync(CancellationToken ct = default)
     {
-        return await _db.Doctors.AsNoTracking()
+        var doctorCounts = await _db.Doctors.AsNoTracking()
             .Where(d => d.IsActive)
-            .GroupBy(d => new { d.SpecialtyId, d.Specialty!.Name })
-            .Select(g => new SpecialtyStatsDto
+            .GroupBy(d => new { d.SpecialtyId, SpecialtyName = d.Specialty!.Name })
+            .Select(g => new { g.Key.SpecialtyId, g.Key.SpecialtyName, DoctorCount = g.Count() })
+            .ToListAsync(ct);
+
+        var apptStats = await _db.Appointments.AsNoTracking()
+            .Where(a => a.Doctor != null)
+            .GroupBy(a => a.Doctor!.SpecialtyId)
+            .Select(g => new
             {
-                SpecialtyId = g.Key.SpecialtyId,
-                SpecialtyName = g.Key.Name,
-                DoctorCount = g.Count(),
-                AppointmentCount = _db.Appointments.Count(a => a.DoctorId == g.Select(d => d.Id).FirstOrDefault()),
-                Revenue = _db.Appointments
-                    .Where(a => a.DoctorId == g.Select(d => d.Id).FirstOrDefault()
-                        && (a.Status == AppointmentStatus.Completed || a.Status == AppointmentStatus.Confirmed))
+                SpecialtyId = g.Key,
+                AppointmentCount = g.Count(),
+                Revenue = g.Where(a => a.Status == AppointmentStatus.Completed || a.Status == AppointmentStatus.Confirmed)
                     .Sum(a => a.ConsultationFee ?? 0m)
             })
+            .ToDictionaryAsync(x => x.SpecialtyId, ct);
+
+        return doctorCounts
+            .Select(dc =>
+            {
+                apptStats.TryGetValue(dc.SpecialtyId, out var st);
+                return new SpecialtyStatsDto
+                {
+                    SpecialtyId = dc.SpecialtyId,
+                    SpecialtyName = dc.SpecialtyName,
+                    DoctorCount = dc.DoctorCount,
+                    AppointmentCount = st?.AppointmentCount ?? 0,
+                    Revenue = st?.Revenue ?? 0m
+                };
+            })
             .OrderByDescending(s => s.AppointmentCount)
-            .ToListAsync(ct);
+            .ToList();
     }
 
     // ─── Patient Registration Trends ───
@@ -325,19 +347,19 @@ public class ReportingService : IReportingService
         months = Math.Clamp(months, 1, 24);
         var startMonth = new DateTime(DateTime.UtcNow.Year, DateTime.UtcNow.Month, 1, 0, 0, 0, DateTimeKind.Utc).AddMonths(-(months - 1));
 
-        var data = await _db.Patients.AsNoTracking()
+        var grouped = await _db.Patients.AsNoTracking()
             .Where(p => p.CreatedAt >= startMonth)
-            .Select(p => new { p.CreatedAt.Year, p.CreatedAt.Month })
+            .GroupBy(p => new { p.CreatedAt.Year, p.CreatedAt.Month })
+            .Select(g => new { g.Key.Year, g.Key.Month, Count = g.Count() })
+            .OrderBy(x => x.Year).ThenBy(x => x.Month)
             .ToListAsync(ct);
 
-        return data
-            .GroupBy(x => new { x.Year, x.Month })
+        return grouped
             .Select(g => new PatientRegistrationTrendDto
             {
-                Label = $"{g.Key.Year}-{g.Key.Month:D2}",
-                Count = g.Count()
+                Label = $"{g.Year}-{g.Month:D2}",
+                Count = g.Count
             })
-            .OrderBy(t => t.Label)
             .ToList();
     }
 
@@ -352,15 +374,16 @@ public class ReportingService : IReportingService
         if (clinicId.HasValue)
             appts = appts.Where(a => a.ClinicId == clinicId.Value);
 
-        var data = await appts
-            .Select(a => a.ScheduledStart.Hour)
-            .ToListAsync(ct);
+        var countsByHour = await appts
+            .GroupBy(a => a.ScheduledStart.Hour)
+            .Select(g => new { Hour = g.Key, Count = g.Count() })
+            .ToDictionaryAsync(x => x.Hour, x => x.Count, ct);
 
         return Enumerable.Range(6, 16) // 6 AM to 9 PM
             .Select(h => new PeakHourDto
             {
                 Hour = h,
-                Count = data.Count(x => x == h)
+                Count = countsByHour.GetValueOrDefault(h, 0)
             })
             .ToList();
     }
@@ -415,40 +438,54 @@ public class ReportingService : IReportingService
         if (clinicId.HasValue)
             appts = appts.Where(a => a.ClinicId == clinicId.Value);
 
-        var doctorIds = await appts.Select(a => a.DoctorId).Distinct().ToListAsync(ct);
-
-        var result = new List<DoctorPerformanceDto>();
-        foreach (var docId in doctorIds)
-        {
-            var docAppts = appts.Where(a => a.DoctorId == docId);
-            var total = await docAppts.CountAsync(ct);
-            var completed = await docAppts.CountAsync(a => a.Status == AppointmentStatus.Completed, ct);
-            var cancelled = await docAppts.CountAsync(a => a.Status == AppointmentStatus.Cancelled, ct);
-            var revenue = await docAppts
-                .Where(a => a.Status == AppointmentStatus.Completed || a.Status == AppointmentStatus.Confirmed)
-                .SumAsync(a => a.ConsultationFee ?? 0m, ct);
-
-            var doc = await _db.Doctors
-                .Include(d => d.User).Include(d => d.Specialty)
-                .FirstOrDefaultAsync(d => d.Id == docId, ct);
-
-            if (doc == null) continue;
-
-            result.Add(new DoctorPerformanceDto
+        var stats = await appts
+            .GroupBy(a => a.DoctorId)
+            .Select(g => new
             {
-                DoctorId = docId,
-                DoctorName = $"{doc.User?.FirstName} {doc.User?.LastName}",
-                SpecialtyName = doc.Specialty?.Name ?? "",
-                TotalAppointments = total,
-                CompletedAppointments = completed,
-                CancelledAppointments = cancelled,
-                Revenue = revenue,
-                Rating = doc.Rating,
-                TotalReviews = doc.TotalReviews,
-                CompletionRate = total > 0 ? Math.Round((double)completed / total * 100, 1) : 0
-            });
-        }
+                DoctorId = g.Key,
+                Total = g.Count(),
+                Completed = g.Count(a => a.Status == AppointmentStatus.Completed),
+                Cancelled = g.Count(a => a.Status == AppointmentStatus.Cancelled),
+                Revenue = g.Where(a => a.Status == AppointmentStatus.Completed || a.Status == AppointmentStatus.Confirmed)
+                    .Sum(a => a.ConsultationFee ?? 0m)
+            })
+            .ToListAsync(ct);
 
-        return result.OrderByDescending(d => d.CompletedAppointments).ToList();
+        if (stats.Count == 0) return new List<DoctorPerformanceDto>();
+
+        var doctorIds = stats.Select(s => s.DoctorId).ToList();
+        var doctors = await _db.Doctors.AsNoTracking()
+            .Where(d => doctorIds.Contains(d.Id))
+            .Select(d => new
+            {
+                d.Id,
+                DoctorName = d.User != null ? d.User.FirstName + " " + d.User.LastName : "",
+                SpecialtyName = d.Specialty != null ? d.Specialty.Name : "",
+                d.Rating,
+                d.TotalReviews
+            })
+            .ToDictionaryAsync(d => d.Id, ct);
+
+        return stats
+            .Where(s => doctors.ContainsKey(s.DoctorId))
+            .Select(s =>
+            {
+                var doc = doctors[s.DoctorId];
+                return new DoctorPerformanceDto
+                {
+                    DoctorId = s.DoctorId,
+                    DoctorName = doc.DoctorName,
+                    SpecialtyName = doc.SpecialtyName,
+                    TotalAppointments = s.Total,
+                    CompletedAppointments = s.Completed,
+                    CancelledAppointments = s.Cancelled,
+                    Revenue = s.Revenue,
+                    Rating = doc.Rating,
+                    TotalReviews = doc.TotalReviews,
+                    CompletionRate = s.Total > 0 ? Math.Round((double)s.Completed / s.Total * 100, 1) : 0
+                };
+            })
+            .OrderByDescending(d => d.CompletedAppointments)
+            .ToList();
     }
 }

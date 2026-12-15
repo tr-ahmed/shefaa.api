@@ -34,6 +34,15 @@ public class AppointmentDto
     public PaymentMethod? PaymentMethod { get; set; }
     public DateTime? PaymentDate { get; set; }
     public string? PaymentReference { get; set; }
+
+    // Queue & Walk-in
+    public bool IsWalkIn { get; set; }
+    public int? QueueNumber { get; set; }
+    public DateTime? CheckedInAt { get; set; }
+
+    // Telemedicine
+    public bool IsTelemedicine { get; set; }
+    public string? TelemedicineUrl { get; set; }
 }
 
 public class CreateAppointmentRequest
@@ -55,6 +64,59 @@ public class CreateAppointmentRequest
 
     /// <summary>Optional. How the patient intends to pay.</summary>
     public PaymentMethod? PaymentMethod { get; set; }
+
+    /// <summary>True if the patient is booking a remote video consultation.</summary>
+    public bool IsTelemedicine { get; set; }
+}
+
+public class WalkInAppointmentRequest
+{
+    [Required]
+    public int DoctorId { get; set; }
+
+    [Required]
+    public int ClinicId { get; set; }
+
+    /// <summary>Existing patient ID if already registered.</summary>
+    public int? PatientId { get; set; }
+
+    /// <summary>Optional quick patient name/phone if registering a walk-in by lookup.</summary>
+    [MaxLength(150)]
+    public string? PatientName { get; set; }
+
+    [MaxLength(30)]
+    public string? PatientPhone { get; set; }
+
+    [MaxLength(500)]
+    public string? ReasonForVisit { get; set; }
+
+    public PaymentMethod? PaymentMethod { get; set; }
+}
+
+public class QueueEntryDto
+{
+    public int AppointmentId { get; set; }
+    public int QueueNumber { get; set; }
+    public int PatientId { get; set; }
+    public string PatientName { get; set; } = string.Empty;
+    public int DoctorId { get; set; }
+    public string DoctorName { get; set; } = string.Empty;
+    public AppointmentStatus Status { get; set; }
+    public bool IsWalkIn { get; set; }
+    public DateTime ScheduledStart { get; set; }
+    public DateTime? CheckedInAt { get; set; }
+    public string? ReasonForVisit { get; set; }
+}
+
+public class ClinicQueueSummaryDto
+{
+    public int ClinicId { get; set; }
+    public int? DoctorId { get; set; }
+    public DateTime Date { get; set; }
+    public QueueEntryDto? CurrentlyServing { get; set; }
+    public int WaitingCount { get; set; }
+    public int CompletedToday { get; set; }
+    public IReadOnlyList<QueueEntryDto> Entries { get; set; } = Array.Empty<QueueEntryDto>();
 }
 
 public class MarkAppointmentPaidRequest

@@ -153,12 +153,13 @@ public class MedicalRecordService : IMedicalRecordService
         // Mark appointment as completed if it isn't already
         if (appointment.Status != AppointmentStatus.Completed)
         {
+            var previousStatus = appointment.Status;
             appointment.Status = AppointmentStatus.Completed;
             appointment.ActualEnd = DateTime.UtcNow;
             _db.AppointmentStatusHistories.Add(new AppointmentStatusHistory
             {
                 AppointmentId = appointment.Id,
-                FromStatus = appointment.Status,
+                FromStatus = previousStatus,
                 ToStatus = AppointmentStatus.Completed,
                 ChangedBy = currentUserId,
                 Notes = "Completed with medical record."

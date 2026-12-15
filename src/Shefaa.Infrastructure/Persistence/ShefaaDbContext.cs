@@ -2,10 +2,12 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 using Shefaa.Domain.Appointments;
+using Shefaa.Domain.Audit;
 using Shefaa.Domain.Clinics;
 using Shefaa.Domain.Doctors;
 using Shefaa.Domain.Identity;
 using Shefaa.Domain.MedicalRecords;
+using Shefaa.Domain.Messaging;
 using Shefaa.Domain.Notifications;
 using Shefaa.Domain.Patients;
 using Shefaa.Domain.Reviews;
@@ -45,6 +47,8 @@ public class ShefaaDbContext : IdentityDbContext<ApplicationUser, ApplicationRol
 
     public DbSet<Notification> Notifications => Set<Notification>();
     public DbSet<Review> Reviews => Set<Review>();
+    public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
+    public DbSet<ChatMessage> ChatMessages => Set<ChatMessage>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

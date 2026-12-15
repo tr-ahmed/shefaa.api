@@ -5,4 +5,7 @@
     <Project Path="src/Shefaa.Domain/Shefaa.Domain.csproj" />
     <Project Path="src/Shefaa.Infrastructure/Shefaa.Infrastructure.csproj" />
   </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Shefaa.Tests/Shefaa.Tests.csproj" />
+  </Folder>
 </Solution>

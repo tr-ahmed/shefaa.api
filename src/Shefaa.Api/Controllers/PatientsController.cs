@@ -59,7 +59,7 @@ public class PatientsController : ControllerBase
             if (userId == null) return Unauthorized();
             var existing = await _svc.GetByUserIdAsync(userId, ct);
             if (existing == null || existing.Id != id)
-                return Forbid("You can only update your own profile.");
+                return StatusCode(StatusCodes.Status403Forbidden, Shefaa.Application.Common.ApiResponse.Fail("You can only update your own profile.", "FORBIDDEN"));
         }
 
         var result = await _svc.UpdateAsync(id, request, ct);
@@ -70,6 +70,15 @@ public class PatientsController : ControllerBase
     [Authorize(Roles = "SystemAdmin,ClinicAdmin,Doctor,ClinicStaff,Patient")]
     public async Task<IActionResult> GetMedicalRecords(int id, CancellationToken ct)
     {
+        if (User.IsInRole("Patient") && !User.IsInRole("SystemAdmin") && !User.IsInRole("ClinicAdmin") && !User.IsInRole("Doctor") && !User.IsInRole("ClinicStaff"))
+        {
+            var userId = User.GetUserId();
+            if (userId == null) return Unauthorized();
+            var existing = await _svc.GetByUserIdAsync(userId, ct);
+            if (existing == null || existing.Id != id)
+                return StatusCode(StatusCodes.Status403Forbidden, Shefaa.Application.Common.ApiResponse.Fail("You can only view your own medical records.", "FORBIDDEN"));
+        }
+
         var list = await _svc.GetMedicalRecordsAsync(id, ct);
         return Ok(list);
     }

@@ -47,7 +47,7 @@ public class ReviewService : IReviewService
 
     public async Task<ApiResponse<ReviewDto>> CreateAsync(CreateReviewRequest request, string currentUserId, CancellationToken ct = default)
     {
-        var patient = await _db.Patients.FirstOrDefaultAsync(p => p.UserId == currentUserId, ct);
+        var patient = await _db.Patients.Include(p => p.User).FirstOrDefaultAsync(p => p.UserId == currentUserId, ct);
         if (patient == null) return ApiResponse<ReviewDto>.Fail("Patient profile not found.", "PATIENT_PROFILE_REQUIRED");
 
         var appointment = await _db.Appointments

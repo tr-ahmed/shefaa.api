@@ -98,10 +98,15 @@ public static class JwtSettingsBinder
         var section = configuration.GetSection("JwtSettings");
         var settings = new JwtSettings();
         section.Bind(settings);
+        var envKey = Environment.GetEnvironmentVariable("JWT_SECRET_KEY");
+        if (!string.IsNullOrWhiteSpace(envKey))
+        {
+            settings.SecretKey = envKey;
+        }
         if (string.IsNullOrWhiteSpace(settings.SecretKey) || settings.SecretKey.Length < 32)
         {
             throw new InvalidOperationException(
-                "JwtSettings:SecretKey is missing or shorter than 32 characters. Configure it in appsettings.json.");
+                "JwtSettings:SecretKey is missing or shorter than 32 characters. Configure it in appsettings.json or JWT_SECRET_KEY.");
         }
         return settings;
     }

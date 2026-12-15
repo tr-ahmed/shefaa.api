@@ -32,6 +32,7 @@ public class NotificationConfiguration : IEntityTypeConfiguration<Notification>
             .OnDelete(DeleteBehavior.Restrict); // Restrict (instead of SetNull) to break the cascade chain.
 
         builder.HasIndex(n => new { n.UserId, n.IsRead });
+        builder.HasIndex(n => new { n.UserId, n.CreatedAt });
         builder.HasIndex(n => n.SentAt);
     }
 }

@@ -119,4 +119,44 @@ public class AuthController : ControllerBase
         var result = await _auth.RejectClinicAdminAsync(userId, ct);
         return result.Success ? Ok(result) : BadRequest(result);
     }
+
+    [HttpPost("send-verification-email")]
+    [Authorize]
+    [EnableRateLimiting("auth")]
+    public async Task<IActionResult> SendVerificationEmail(CancellationToken ct)
+    {
+        var userId = User.GetUserId();
+        if (userId == null) return Unauthorized();
+        var frontend = _config["App:FrontendBaseUrl"] ?? "http://localhost:4200";
+        var result = await _auth.SendVerificationEmailAsync(userId, frontend, ct);
+        return result.Success ? Ok(result) : BadRequest(result);
+    }
+
+    [HttpPost("verify-email")]
+    [AllowAnonymous]
+    [EnableRateLimiting("auth")]
+    public async Task<IActionResult> VerifyEmail([FromBody] VerifyEmailRequest request, CancellationToken ct)
+    {
+        var result = await _auth.VerifyEmailAsync(request, ct);
+        return result.Success ? Ok(result) : BadRequest(result);
+    }
+
+    [HttpPost("2fa/toggle")]
+    [Authorize]
+    public async Task<IActionResult> ToggleTwoFactor([FromBody] ToggleTwoFactorRequest request, CancellationToken ct)
+    {
+        var userId = User.GetUserId();
+        if (userId == null) return Unauthorized();
+        var result = await _auth.ToggleTwoFactorAsync(userId, request.Enable, ct);
+        return result.Success ? Ok(result) : BadRequest(result);
+    }
+
+    [HttpPost("login-2fa")]
+    [AllowAnonymous]
+    [EnableRateLimiting("auth")]
+    public async Task<IActionResult> VerifyTwoFactorLogin([FromBody] VerifyTwoFactorRequest request, CancellationToken ct)
+    {
+        var result = await _auth.VerifyTwoFactorLoginAsync(request, ct);
+        return result.Success ? Ok(result) : Unauthorized(result);
+    }
 }

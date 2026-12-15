@@ -12,8 +12,15 @@ namespace Shefaa.Api.Controllers;
 public class AppointmentsController : ControllerBase
 {
     private readonly IAppointmentService _svc;
+    private readonly IPatientService _patients;
+    private readonly IDoctorService _doctors;
 
-    public AppointmentsController(IAppointmentService svc) => _svc = svc;
+    public AppointmentsController(IAppointmentService svc, IPatientService patients, IDoctorService doctors)
+    {
+        _svc = svc;
+        _patients = patients;
+        _doctors = doctors;
+    }
 
     [HttpGet]
     public async Task<IActionResult> GetPaged(
@@ -46,7 +53,28 @@ public class AppointmentsController : ControllerBase
     public async Task<IActionResult> GetById(int id, CancellationToken ct)
     {
         var dto = await _svc.GetByIdAsync(id, ct);
-        return dto == null ? NotFound() : Ok(dto);
+        if (dto == null) return NotFound();
+
+        if (!User.IsInRole("SystemAdmin") && !User.IsInRole("ClinicAdmin") && !User.IsInRole("ClinicStaff"))
+        {
+            var userId = User.GetUserId();
+            if (userId == null) return Unauthorized();
+
+            if (User.IsInRole("Patient"))
+            {
+                var patient = await _patients.GetByUserIdAsync(userId, ct);
+                if (patient == null || dto.PatientId != patient.Id)
+                    return StatusCode(StatusCodes.Status403Forbidden, Shefaa.Application.Common.ApiResponse.Fail("You can only view your own appointments.", "FORBIDDEN"));
+            }
+            else if (User.IsInRole("Doctor"))
+            {
+                var doctor = await _doctors.GetByUserIdAsync(userId, ct);
+                if (doctor == null || dto.DoctorId != doctor.Id)
+                    return StatusCode(StatusCodes.Status403Forbidden, Shefaa.Application.Common.ApiResponse.Fail("You can only view your own appointments.", "FORBIDDEN"));
+            }
+        }
+
+        return Ok(dto);
     }
 
     [HttpPost]
@@ -97,7 +125,50 @@ public class AppointmentsController : ControllerBase
         if (userId == null) return Unauthorized();
         var result = await _svc.MarkPaidAsync(id, request, userId, ct);
         return result.Success ? Ok(result) : BadRequest(result);
-    }}
+    }
+
+    [HttpPost("walk-in")]
+    [Authorize(Roles = "SystemAdmin,ClinicAdmin,ClinicStaff,Doctor")]
+    public async Task<IActionResult> CreateWalkIn([FromBody] WalkInAppointmentRequest request, CancellationToken ct)
+    {
+        var userId = User.GetUserId();
+        if (userId == null) return Unauthorized();
+        var result = await _svc.CreateWalkInAsync(request, userId, ct);
+        return result.Success ? Ok(result) : BadRequest(result);
+    }
+
+    [HttpPost("{id:int}/check-in")]
+    [Authorize(Roles = "SystemAdmin,ClinicAdmin,ClinicStaff,Doctor")]
+    public async Task<IActionResult> CheckIn(int id, CancellationToken ct)
+    {
+        var userId = User.GetUserId();
+        if (userId == null) return Unauthorized();
+        var result = await _svc.CheckInAsync(id, userId, ct);
+        return result.Success ? Ok(result) : BadRequest(result);
+    }
+
+    [HttpGet("queue")]
+    [Authorize(Roles = "SystemAdmin,ClinicAdmin,ClinicStaff,Doctor")]
+    public async Task<IActionResult> GetQueue(
+        [FromQuery] int clinicId,
+        [FromQuery] int? doctorId = null,
+        [FromQuery] DateTime? date = null,
+        CancellationToken ct = default)
+    {
+        var summary = await _svc.GetQueueAsync(clinicId, doctorId, date, ct);
+        return Ok(summary);
+    }
+
+    [HttpPost("queue/call-next")]
+    [Authorize(Roles = "SystemAdmin,ClinicAdmin,ClinicStaff,Doctor")]
+    public async Task<IActionResult> CallNext([FromQuery] int clinicId, [FromQuery] int doctorId, CancellationToken ct)
+    {
+        var userId = User.GetUserId();
+        if (userId == null) return Unauthorized();
+        var result = await _svc.CallNextInQueueAsync(clinicId, doctorId, userId, ct);
+        return result.Success ? Ok(result) : BadRequest(result);
+    }
+}
 
 public class UpdateStatusRequest
 {

@@ -76,6 +76,9 @@ public class AttachmentConfiguration : IEntityTypeConfiguration<Attachment>
         builder.Property(a => a.FileUrl).IsRequired().HasMaxLength(1000);
         builder.Property(a => a.ContentType).IsRequired().HasMaxLength(100);
         builder.Property(a => a.Description).HasMaxLength(500);
+        builder.Property(a => a.UploadedByUserId).HasMaxLength(100);
+        builder.Property(a => a.UploadedByRole).HasMaxLength(50);
+        builder.Property(a => a.StorageProvider).HasMaxLength(50).HasDefaultValue("Local");
 
         builder.HasOne(a => a.MedicalRecord)
             .WithMany(r => r.Attachments)

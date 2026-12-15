@@ -59,7 +59,34 @@ public class AuthResponse
     public string RefreshToken { get; set; } = string.Empty;
     public DateTime AccessTokenExpiresAt { get; set; }
     public DateTime RefreshTokenExpiresAt { get; set; }
-    public UserDto User { get; set; } = null!;
+    public UserDto? User { get; set; }
+
+    /// <summary>True when the user has 2FA enabled and must submit the OTP code.</summary>
+    public bool RequiresTwoFactor { get; set; }
+    public string? TwoFactorEmail { get; set; }
+}
+
+public class VerifyEmailRequest
+{
+    [Required, EmailAddress]
+    public string Email { get; set; } = string.Empty;
+
+    [Required]
+    public string Token { get; set; } = string.Empty;
+}
+
+public class VerifyTwoFactorRequest
+{
+    [Required, EmailAddress]
+    public string Email { get; set; } = string.Empty;
+
+    [Required, MaxLength(10)]
+    public string Code { get; set; } = string.Empty;
+}
+
+public class ToggleTwoFactorRequest
+{
+    public bool Enable { get; set; }
 }
 
 public class UserDto
@@ -74,6 +101,8 @@ public class UserDto
     public Gender Gender { get; set; }
     public UserType UserType { get; set; }
     public bool IsActive { get; set; }
+    public bool EmailConfirmed { get; set; }
+    public bool TwoFactorEnabled { get; set; }
     public IReadOnlyList<string> Roles { get; set; } = Array.Empty<string>();
     public IReadOnlyList<string> Permissions { get; set; } = Array.Empty<string>();
 }

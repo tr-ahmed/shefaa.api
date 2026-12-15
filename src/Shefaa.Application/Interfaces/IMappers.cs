@@ -25,6 +25,8 @@ public static class UserMappingExtensions
             Gender = user.Gender,
             UserType = user.UserType,
             IsActive = user.IsActive,
+            EmailConfirmed = user.EmailConfirmed,
+            TwoFactorEnabled = user.TwoFactorEnabled,
             Roles = roles.ToArray(),
             Permissions = permissions
         };

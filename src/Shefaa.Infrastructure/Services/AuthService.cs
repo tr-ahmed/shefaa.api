@@ -46,51 +46,29 @@ public class AuthService : IAuthService
             return ApiResponse<AuthResponse>.Fail("Email already registered.", "EMAIL_TAKEN");
         }
 
-        var requestedRoles = request.Roles
-            .Where(role => !string.IsNullOrWhiteSpace(role))
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .ToList();
+        // Public self-registration is strictly limited to Patient and ClinicAdmin.
+        var wantsClinicAdmin =
+            request.UserType == Domain.Enums.UserType.ClinicAdmin ||
+            request.Roles.Any(r => string.Equals(r, "ClinicAdmin", StringComparison.OrdinalIgnoreCase));
 
-        if (requestedRoles.Count == 0)
+        var hasDisallowedRole = request.Roles.Any(r =>
+            !string.IsNullOrWhiteSpace(r) &&
+            !string.Equals(r, "Patient", StringComparison.OrdinalIgnoreCase) &&
+            !string.Equals(r, "ClinicAdmin", StringComparison.OrdinalIgnoreCase));
+
+        if (hasDisallowedRole ||
+            (request.UserType != Domain.Enums.UserType.Patient && request.UserType != Domain.Enums.UserType.ClinicAdmin && request.UserType != 0))
         {
-            requestedRoles.Add(request.UserType switch
-            {
-                Domain.Enums.UserType.Patient => "Patient",
-                Domain.Enums.UserType.Doctor => "Doctor",
-                Domain.Enums.UserType.ClinicStaff => "ClinicStaff",
-                Domain.Enums.UserType.ClinicAdmin => "ClinicAdmin",
-                Domain.Enums.UserType.SystemAdmin => "SystemAdmin",
-                _ => "Patient"
-            });
+            return ApiResponse<AuthResponse>.Fail("Self-registration is only allowed for Patient or ClinicAdmin accounts.", "INVALID_ROLE");
         }
 
-        foreach (var role in requestedRoles)
+        var primaryRole = wantsClinicAdmin ? "ClinicAdmin" : "Patient";
+        var primaryUserType = wantsClinicAdmin ? Domain.Enums.UserType.ClinicAdmin : Domain.Enums.UserType.Patient;
+
+        if (!await _roleManager.RoleExistsAsync(primaryRole))
         {
-            if (!await _roleManager.RoleExistsAsync(role))
-            {
-                return ApiResponse<AuthResponse>.Fail($"Role '{role}' is not configured.", "ROLE_NOT_FOUND");
-            }
+            return ApiResponse<AuthResponse>.Fail($"Role '{primaryRole}' is not configured.", "ROLE_NOT_FOUND");
         }
-
-        var primaryRole = AuthorizationCatalog.GetPrimaryRole(requestedRoles) ?? "Patient";
-        var userType = primaryRole switch
-        {
-            "Patient" => "Patient",
-            "Doctor" => "Doctor",
-            "ClinicStaff" => "ClinicStaff",
-            "ClinicAdmin" => "ClinicAdmin",
-            "SystemAdmin" => "SystemAdmin",
-            _ => "Patient"
-        };
-
-        var primaryUserType = primaryRole switch
-        {
-            "Doctor" => Domain.Enums.UserType.Doctor,
-            "ClinicStaff" => Domain.Enums.UserType.ClinicStaff,
-            "ClinicAdmin" => Domain.Enums.UserType.ClinicAdmin,
-            "SystemAdmin" => Domain.Enums.UserType.SystemAdmin,
-            _ => Domain.Enums.UserType.Patient
-        };
 
         var user = new ApplicationUser
         {
@@ -101,33 +79,62 @@ public class AuthService : IAuthService
             PhoneNumber = request.PhoneNumber,
             Gender = request.Gender,
             DateOfBirth = request.DateOfBirth,
-            UserType = requestedRoles.Count > 1 ? primaryUserType : request.UserType,
+            UserType = primaryUserType,
             EmailConfirmed = true, // dev only; require confirmation in production
-            IsActive = primaryRole == "ClinicAdmin" ? false : true // ClinicAdmin requires approval
+            IsActive = !wantsClinicAdmin // ClinicAdmin requires SystemAdmin approval
         };
 
-        var createResult = await _userManager.CreateAsync(user, request.Password);
-        if (!createResult.Succeeded)
+        await using var tx = await _db.Database.BeginTransactionAsync(ct);
+        try
         {
-            var errors = createResult.Errors.Select(e => e.Description).ToList();
-            return ApiResponse<AuthResponse>.Fail("User creation failed.", errors);
-        }
-
-        foreach (var role in requestedRoles)
-        {
-            await _userManager.AddToRoleAsync(user, role);
-        }
-
-        // For Patients, create a Patient row automatically.
-        if (requestedRoles.Contains("Patient", StringComparer.OrdinalIgnoreCase) || request.UserType == Domain.Enums.UserType.Patient)
-        {
-            _db.Patients.Add(new Domain.Patients.Patient
+            var createResult = await _userManager.CreateAsync(user, request.Password);
+            if (!createResult.Succeeded)
             {
-                UserId = user.Id,
-                RegistrationDate = DateTime.UtcNow,
-                MedicalRecordNumber = $"MRN-{DateTime.UtcNow:yyyyMMdd}-{user.Id[..6].ToUpperInvariant()}"
-            });
-            await _db.SaveChangesAsync(ct);
+                await tx.RollbackAsync(ct);
+                var errors = createResult.Errors.Select(e => e.Description).ToList();
+                return ApiResponse<AuthResponse>.Fail("User creation failed.", errors);
+            }
+
+            var roleResult = await _userManager.AddToRoleAsync(user, primaryRole);
+            if (!roleResult.Succeeded)
+            {
+                await tx.RollbackAsync(ct);
+                var errors = roleResult.Errors.Select(e => e.Description).ToList();
+                return ApiResponse<AuthResponse>.Fail("Role assignment failed.", errors);
+            }
+
+            // For Patients, create a Patient row automatically.
+            if (!wantsClinicAdmin)
+            {
+                _db.Patients.Add(new Domain.Patients.Patient
+                {
+                    UserId = user.Id,
+                    RegistrationDate = DateTime.UtcNow,
+                    MedicalRecordNumber = $"MRN-{DateTime.UtcNow:yyyyMMdd}-{Guid.NewGuid().ToString("N")[..8].ToUpperInvariant()}"
+                });
+                await _db.SaveChangesAsync(ct);
+            }
+
+            await tx.CommitAsync(ct);
+        }
+        catch
+        {
+            await tx.RollbackAsync(ct);
+            throw;
+        }
+
+        // Do not issue active tokens for unapproved ClinicAdmin accounts.
+        if (wantsClinicAdmin)
+        {
+            var pendingResponse = new AuthResponse
+            {
+                AccessToken = string.Empty,
+                RefreshToken = string.Empty,
+                AccessTokenExpiresAt = DateTime.UtcNow,
+                RefreshTokenExpiresAt = DateTime.UtcNow,
+                User = user.ToDto(new[] { primaryRole })
+            };
+            return ApiResponse<AuthResponse>.Ok(pendingResponse, "Registration successful. Your account is pending approval by a system administrator.");
         }
 
         var auth = await BuildAuthResponseAsync(user, ct);
@@ -157,6 +164,18 @@ public class AuthService : IAuthService
         if (!result.Succeeded)
         {
             return ApiResponse<AuthResponse>.Fail("Invalid credentials.", "INVALID_CREDENTIALS");
+        }
+
+        // If 2FA is enabled, generate an Email OTP code and require verification step
+        if (user.TwoFactorEnabled)
+        {
+            var code = await _userManager.GenerateTwoFactorTokenAsync(user, TokenOptions.DefaultEmailProvider);
+            await _email.SendTwoFactorCodeAsync(user.Email!, code, ct);
+            return ApiResponse<AuthResponse>.Ok(new AuthResponse
+            {
+                RequiresTwoFactor = true,
+                TwoFactorEmail = user.Email
+            }, "Two-factor authentication code sent to your email.");
         }
 
         user.LastLoginAt = DateTime.UtcNow;
@@ -241,17 +260,13 @@ public class AuthService : IAuthService
     public async Task<IReadOnlyList<UserDto>> GetPendingClinicAdminsAsync(CancellationToken ct = default)
     {
         var users = await _userManager.Users
+            .AsNoTracking()
             .Where(u => u.UserType == Domain.Enums.UserType.ClinicAdmin && !u.IsActive && !u.IsDeleted)
             .OrderByDescending(u => u.CreatedAt)
             .ToListAsync(ct);
 
-        var result = new List<UserDto>();
-        foreach (var user in users)
-        {
-            var roles = await _userManager.GetRolesAsync(user);
-            result.Add(user.ToDto(roles));
-        }
-        return result;
+        var rolesByUser = await LoadRolesByUserIdsAsync(users.Select(u => u.Id).ToList(), ct);
+        return users.Select(u => u.ToDto(rolesByUser.GetValueOrDefault(u.Id, Array.Empty<string>()))).ToList();
     }
 
     public async Task<ApiResponse> ApproveClinicAdminAsync(string userId, CancellationToken ct = default)
@@ -279,6 +294,61 @@ public class AuthService : IAuthService
         user.DeletedAt = DateTime.UtcNow;
         await _userManager.UpdateAsync(user);
         return ApiResponse.Ok("Clinic admin registration rejected.");
+    }
+
+    public async Task<ApiResponse> SendVerificationEmailAsync(string userId, string frontendBaseUrl, CancellationToken ct = default)
+    {
+        var user = await _userManager.FindByIdAsync(userId);
+        if (user == null || user.IsDeleted) return ApiResponse.Fail("User not found.", "NOT_FOUND");
+        if (user.EmailConfirmed) return ApiResponse.Ok("Email is already verified.");
+
+        var token = await _userManager.GenerateEmailConfirmationTokenAsync(user);
+        var encodedToken = Uri.EscapeDataString(token);
+        var encodedEmail = Uri.EscapeDataString(user.Email ?? string.Empty);
+        var link = $"{frontendBaseUrl.TrimEnd('/')}/auth/verify-email?email={encodedEmail}&token={encodedToken}";
+
+        await _email.SendEmailVerificationAsync(user.Email!, link, ct);
+        return ApiResponse.Ok("Verification email sent.");
+    }
+
+    public async Task<ApiResponse> VerifyEmailAsync(VerifyEmailRequest request, CancellationToken ct = default)
+    {
+        var user = await _userManager.FindByEmailAsync(request.Email);
+        if (user == null || user.IsDeleted) return ApiResponse.Fail("Invalid verification request.", "INVALID_TOKEN");
+
+        var res = await _userManager.ConfirmEmailAsync(user, request.Token);
+        if (!res.Succeeded)
+            return ApiResponse.Fail("Email verification failed.", res.Errors.Select(e => e.Description).ToArray());
+
+        return ApiResponse.Ok("Email verified successfully.");
+    }
+
+    public async Task<ApiResponse> ToggleTwoFactorAsync(string userId, bool enable, CancellationToken ct = default)
+    {
+        var user = await _userManager.FindByIdAsync(userId);
+        if (user == null || user.IsDeleted) return ApiResponse.Fail("User not found.", "NOT_FOUND");
+
+        var res = await _userManager.SetTwoFactorEnabledAsync(user, enable);
+        if (!res.Succeeded)
+            return ApiResponse.Fail("Failed to update two-factor authentication.", res.Errors.Select(e => e.Description).ToArray());
+
+        return ApiResponse.Ok(enable ? "Two-factor authentication enabled." : "Two-factor authentication disabled.");
+    }
+
+    public async Task<ApiResponse<AuthResponse>> VerifyTwoFactorLoginAsync(VerifyTwoFactorRequest request, CancellationToken ct = default)
+    {
+        var user = await _userManager.FindByEmailAsync(request.Email);
+        if (user == null || user.IsDeleted || !user.IsActive)
+            return ApiResponse<AuthResponse>.Fail("Invalid verification code.", "INVALID_2FA");
+
+        var valid = await _userManager.VerifyTwoFactorTokenAsync(user, TokenOptions.DefaultEmailProvider, request.Code.Trim());
+        if (!valid)
+            return ApiResponse<AuthResponse>.Fail("Invalid or expired verification code.", "INVALID_2FA");
+
+        user.LastLoginAt = DateTime.UtcNow;
+        await _userManager.UpdateAsync(user);
+        var auth = await BuildAuthResponseAsync(user, ct);
+        return ApiResponse<AuthResponse>.Ok(auth, "Login successful.");
     }
 
     private async Task<AuthResponse> BuildAuthResponseAsync(ApplicationUser user, CancellationToken ct)
@@ -321,19 +391,31 @@ public class AuthService : IAuthService
 
         var total = await query.CountAsync(ct);
         var users = await query
+            .AsNoTracking()
             .OrderByDescending(u => u.CreatedAt)
             .Skip((page - 1) * pageSize)
             .Take(pageSize)
             .ToListAsync(ct);
 
-        var items = new List<UserDto>();
-        foreach (var u in users)
-        {
-            var roles = await _userManager.GetRolesAsync(u);
-            items.Add(u.ToDto(roles));
-        }
+        var rolesByUser = await LoadRolesByUserIdsAsync(users.Select(u => u.Id).ToList(), ct);
+        var items = users.Select(u => u.ToDto(rolesByUser.GetValueOrDefault(u.Id, Array.Empty<string>()))).ToList();
 
         return new PagedResult<UserDto> { Items = items, TotalCount = total, Page = page, PageSize = pageSize };
+    }
+
+    private async Task<Dictionary<string, IList<string>>> LoadRolesByUserIdsAsync(List<string> userIds, CancellationToken ct)
+    {
+        if (userIds.Count == 0) return new Dictionary<string, IList<string>>();
+
+        var pairs = await _db.UserRoles
+            .AsNoTracking()
+            .Where(ur => userIds.Contains(ur.UserId))
+            .Join(_db.Roles.AsNoTracking(), ur => ur.RoleId, r => r.Id, (ur, r) => new { ur.UserId, RoleName = r.Name ?? string.Empty })
+            .ToListAsync(ct);
+
+        return pairs
+            .GroupBy(x => x.UserId)
+            .ToDictionary(g => g.Key, g => (IList<string>)g.Select(x => x.RoleName).Where(n => n.Length > 0).ToList());
     }
 
     public async Task<ApiResponse> ToggleUserActiveAsync(string userId, CancellationToken ct = default)
@@ -374,6 +456,9 @@ public class AuthService : IAuthService
 
     public async Task<ApiResponse> UpdateUserRoleAsync(string userId, string newRole, CancellationToken ct = default)
     {
+        if (string.IsNullOrWhiteSpace(newRole) || !await _roleManager.RoleExistsAsync(newRole))
+            return ApiResponse.Fail($"Role '{newRole}' does not exist.", "ROLE_NOT_FOUND");
+
         var user = await _userManager.FindByIdAsync(userId);
         if (user == null) return ApiResponse.Fail("User not found.", "NOT_FOUND");
 
@@ -381,14 +466,22 @@ public class AuthService : IAuthService
         if (currentRoles.Contains(newRole))
             return ApiResponse.Ok("User already has this role.");
 
-        foreach (var r in currentRoles)
-            await _userManager.RemoveFromRoleAsync(user, r);
+        if (currentRoles.Count > 0)
+        {
+            var removeRes = await _userManager.RemoveFromRolesAsync(user, currentRoles);
+            if (!removeRes.Succeeded)
+                return ApiResponse.Fail("Failed to remove existing roles.", removeRes.Errors.Select(e => e.Description).ToArray());
+        }
 
-        await _userManager.AddToRoleAsync(user, newRole);
+        var addRes = await _userManager.AddToRoleAsync(user, newRole);
+        if (!addRes.Succeeded)
+            return ApiResponse.Fail("Failed to assign role.", addRes.Errors.Select(e => e.Description).ToArray());
+
         user.UserType = newRole switch
         {
             "SystemAdmin" => Domain.Enums.UserType.SystemAdmin,
             "ClinicAdmin" => Domain.Enums.UserType.ClinicAdmin,
+            "ClinicStaff" => Domain.Enums.UserType.ClinicStaff,
             "Doctor" => Domain.Enums.UserType.Doctor,
             "Patient" => Domain.Enums.UserType.Patient,
             _ => user.UserType

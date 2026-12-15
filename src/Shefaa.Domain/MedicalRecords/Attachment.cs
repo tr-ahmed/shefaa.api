@@ -19,4 +19,10 @@ public class Attachment : BaseEntity
     public long FileSize { get; set; }
 
     public string? Description { get; set; }
+
+    public string? UploadedByUserId { get; set; }
+
+    public string? UploadedByRole { get; set; }
+
+    public string StorageProvider { get; set; } = "Local";
 }

@@ -22,7 +22,7 @@ public class AttachmentsController : ControllerBase
     }
 
     [HttpPost("medical-record/{medicalRecordId:int}")]
-    [Authorize(Roles = "Doctor")]
+    [Authorize(Roles = "Doctor,Patient")]
     [RequestSizeLimit(12 * 1024 * 1024)]
     public async Task<IActionResult> Upload(int medicalRecordId, IFormFile file, [FromForm] string? description, CancellationToken ct)
     {
@@ -36,7 +36,7 @@ public class AttachmentsController : ControllerBase
     }
 
     [HttpDelete("{id:int}")]
-    [Authorize(Roles = "Doctor")]
+    [Authorize(Roles = "Doctor,Patient")]
     public async Task<IActionResult> Delete(int id, CancellationToken ct)
     {
         var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
@@ -62,7 +62,8 @@ public class AttachmentsController : ControllerBase
             if (attachment?.MedicalRecord?.Patient == null) return NotFound();
 
             var patientUserId = attachment.MedicalRecord.Patient.UserId;
-            if (patientUserId != userId) return Forbid("You can only access your own attachments.");
+            if (patientUserId != userId)
+                return StatusCode(StatusCodes.Status403Forbidden, Shefaa.Application.Common.ApiResponse.Fail("You can only access your own attachments.", "FORBIDDEN"));
         }
 
         var result = await _svc.DownloadAsync(id, ct);

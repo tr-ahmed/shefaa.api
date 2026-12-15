@@ -59,15 +59,13 @@ public class NotificationService : INotificationService
 
     public async Task<ApiResponse> MarkAllAsReadAsync(string currentUserId, CancellationToken ct = default)
     {
-        var unread = await _db.Notifications.Where(n => n.UserId == currentUserId && !n.IsRead).ToListAsync(ct);
         var now = DateTime.UtcNow;
-        foreach (var n in unread)
-        {
-            n.IsRead = true;
-            n.ReadAt = now;
-        }
-        await _db.SaveChangesAsync(ct);
-        return ApiResponse.Ok($"{unread.Count} notifications marked as read.");
+        var updated = await _db.Notifications
+            .Where(n => n.UserId == currentUserId && !n.IsRead)
+            .ExecuteUpdateAsync(s => s
+                .SetProperty(n => n.IsRead, true)
+                .SetProperty(n => n.ReadAt, now), ct);
+        return ApiResponse.Ok($"{updated} notifications marked as read.");
     }
 
     public async Task<int> GetUnreadCountAsync(string userId, CancellationToken ct = default)

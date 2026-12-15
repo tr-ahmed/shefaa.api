@@ -138,6 +138,9 @@ namespace Shefaa.Infrastructure.Persistence.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("nvarchar(100)");
 
+                    b.Property<DateTime?>("CheckedInAt")
+                        .HasColumnType("datetime2");
+
                     b.Property<int>("ClinicId")
                         .HasColumnType("int");
 
@@ -174,6 +177,12 @@ namespace Shefaa.Infrastructure.Persistence.Migrations
                     b.Property<bool>("IsPaid")
                         .HasColumnType("bit");
 
+                    b.Property<bool>("IsTelemedicine")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("IsWalkIn")
+                        .HasColumnType("bit");
+
                     b.Property<int>("PatientId")
                         .HasColumnType("int");
 
@@ -191,9 +200,18 @@ namespace Shefaa.Infrastructure.Persistence.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("nvarchar(200)");
 
+                    b.Property<int?>("QueueNumber")
+                        .HasColumnType("int");
+
                     b.Property<string>("ReasonForVisit")
                         .HasMaxLength(500)
                         .HasColumnType("nvarchar(500)");
+
+                    b.Property<bool>("Reminder24hSent")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("Reminder2hSent")
+                        .HasColumnType("bit");
 
                     b.Property<DateTime>("ScheduledEnd")
                         .HasColumnType("datetime2");
@@ -204,6 +222,10 @@ namespace Shefaa.Infrastructure.Persistence.Migrations
                     b.Property<int>("Status")
                         .HasColumnType("int");
 
+                    b.Property<string>("TelemedicineUrl")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
                     b.Property<DateTime?>("UpdatedAt")
                         .HasColumnType("datetime2");
 
@@ -212,8 +234,6 @@ namespace Shefaa.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("ClinicId");
-
                     b.HasIndex("ConfirmationCode")
                         .IsUnique()
                         .HasFilter("[ConfirmationCode] IS NOT NULL");
@@ -221,6 +241,10 @@ namespace Shefaa.Infrastructure.Persistence.Migrations
                     b.HasIndex("ScheduledStart");
 
                     b.HasIndex("Status");
+
+                    b.HasIndex("ClinicId", "ScheduledStart");
+
+                    b.HasIndex("ClinicId", "Status");
 
                     b.HasIndex("DoctorId", "ScheduledStart");
 
@@ -285,6 +309,80 @@ namespace Shefaa.Infrastructure.Persistence.Migrations
                     b.HasIndex("ChangedAt");
 
                     b.ToTable("AppointmentStatusHistories", (string)null);
+                });
+
+            modelBuilder.Entity("Shefaa.Domain.Audit.AuditLog", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("Action")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("CreatedBy")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<DateTime?>("DeletedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("DeletedBy")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("Details")
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<string>("EntityId")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("EntityName")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("IpAddress")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("bit");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("UserEmail")
+                        .HasMaxLength(256)
+                        .HasColumnType("nvarchar(256)");
+
+                    b.Property<string>("UserId")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("UserRole")
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CreatedAt");
+
+                    b.HasIndex("EntityName");
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("AuditLogs", (string)null);
                 });
 
             modelBuilder.Entity("Shefaa.Domain.Clinics.Clinic", b =>
@@ -635,7 +733,7 @@ namespace Shefaa.Infrastructure.Persistence.Migrations
                         new
                         {
                             Id = "role-patient",
-                            CreatedAt = new DateTime(2026, 7, 9, 8, 28, 51, 710, DateTimeKind.Utc).AddTicks(6727),
+                            CreatedAt = new DateTime(2026, 12, 15, 10, 2, 31, 396, DateTimeKind.Utc).AddTicks(3441),
                             Description = "Default patient role",
                             Name = "Patient",
                             NormalizedName = "PATIENT",
@@ -644,7 +742,7 @@ namespace Shefaa.Infrastructure.Persistence.Migrations
                         new
                         {
                             Id = "role-doctor",
-                            CreatedAt = new DateTime(2026, 7, 9, 8, 28, 51, 710, DateTimeKind.Utc).AddTicks(7130),
+                            CreatedAt = new DateTime(2026, 12, 15, 10, 2, 31, 396, DateTimeKind.Utc).AddTicks(3789),
                             Description = "Doctor role",
                             Name = "Doctor",
                             NormalizedName = "DOCTOR",
@@ -653,7 +751,7 @@ namespace Shefaa.Infrastructure.Persistence.Migrations
                         new
                         {
                             Id = "role-clinicstaff",
-                            CreatedAt = new DateTime(2026, 7, 9, 8, 28, 51, 710, DateTimeKind.Utc).AddTicks(7132),
+                            CreatedAt = new DateTime(2026, 12, 15, 10, 2, 31, 396, DateTimeKind.Utc).AddTicks(3791),
                             Description = "Clinic staff role",
                             Name = "ClinicStaff",
                             NormalizedName = "CLINICSTAFF",
@@ -662,7 +760,7 @@ namespace Shefaa.Infrastructure.Persistence.Migrations
                         new
                         {
                             Id = "role-clinicadmin",
-                            CreatedAt = new DateTime(2026, 7, 9, 8, 28, 51, 710, DateTimeKind.Utc).AddTicks(7134),
+                            CreatedAt = new DateTime(2026, 12, 15, 10, 2, 31, 396, DateTimeKind.Utc).AddTicks(3792),
                             Description = "Clinic administrator",
                             Name = "ClinicAdmin",
                             NormalizedName = "CLINICADMIN",
@@ -671,7 +769,7 @@ namespace Shefaa.Infrastructure.Persistence.Migrations
                         new
                         {
                             Id = "role-sysadmin",
-                            CreatedAt = new DateTime(2026, 7, 9, 8, 28, 51, 710, DateTimeKind.Utc).AddTicks(7135),
+                            CreatedAt = new DateTime(2026, 12, 15, 10, 2, 31, 396, DateTimeKind.Utc).AddTicks(3793),
                             Description = "System administrator",
                             Name = "SystemAdmin",
                             NormalizedName = "SYSTEMADMIN",
@@ -881,11 +979,26 @@ namespace Shefaa.Infrastructure.Persistence.Migrations
                     b.Property<int>("MedicalRecordId")
                         .HasColumnType("int");
 
+                    b.Property<string>("StorageProvider")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)")
+                        .HasDefaultValue("Local");
+
                     b.Property<DateTime?>("UpdatedAt")
                         .HasColumnType("datetime2");
 
                     b.Property<string>("UpdatedBy")
                         .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("UploadedByRole")
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<string>("UploadedByUserId")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
 
                     b.HasKey("Id");
 
@@ -1047,6 +1160,78 @@ namespace Shefaa.Infrastructure.Persistence.Migrations
                     b.ToTable("Prescriptions", (string)null);
                 });
 
+            modelBuilder.Entity("Shefaa.Domain.Messaging.ChatMessage", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("AppointmentId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Content")
+                        .IsRequired()
+                        .HasMaxLength(4000)
+                        .HasColumnType("nvarchar(4000)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("CreatedBy")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<DateTime?>("DeletedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("DeletedBy")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("IsRead")
+                        .HasColumnType("bit");
+
+                    b.Property<DateTime?>("ReadAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("ReceiverUserId")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("SenderName")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<string>("SenderRole")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<string>("SenderUserId")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AppointmentId", "CreatedAt");
+
+                    b.HasIndex("ReceiverUserId", "IsRead");
+
+                    b.ToTable("ChatMessages", (string)null);
+                });
+
             modelBuilder.Entity("Shefaa.Domain.Notifications.Notification", b =>
                 {
                     b.Property<int>("Id")
@@ -1119,6 +1304,8 @@ namespace Shefaa.Infrastructure.Persistence.Migrations
                     b.HasIndex("MedicalRecordId");
 
                     b.HasIndex("SentAt");
+
+                    b.HasIndex("UserId", "CreatedAt");
 
                     b.HasIndex("UserId", "IsRead");
 
@@ -1665,6 +1852,17 @@ namespace Shefaa.Infrastructure.Persistence.Migrations
                         .IsRequired();
 
                     b.Navigation("MedicalRecord");
+                });
+
+            modelBuilder.Entity("Shefaa.Domain.Messaging.ChatMessage", b =>
+                {
+                    b.HasOne("Shefaa.Domain.Appointments.Appointment", "Appointment")
+                        .WithMany()
+                        .HasForeignKey("AppointmentId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Appointment");
                 });
 
             modelBuilder.Entity("Shefaa.Domain.Notifications.Notification", b =>

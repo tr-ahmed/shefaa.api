@@ -104,6 +104,15 @@ public class DoctorsController : ControllerBase
     [Authorize(Policy = "permission:doctor.schedule.manage")]
     public async Task<IActionResult> AddSchedule(int id, [FromBody] CreateDoctorScheduleRequest request, CancellationToken ct)
     {
+        if (User.IsInRole("Doctor") && !User.IsInRole("SystemAdmin") && !User.IsInRole("ClinicAdmin"))
+        {
+            var userId = User.GetUserId();
+            if (userId == null) return Unauthorized();
+            var doctor = await _svc.GetByUserIdAsync(userId, ct);
+            if (doctor == null || doctor.Id != id)
+                return StatusCode(StatusCodes.Status403Forbidden, Shefaa.Application.Common.ApiResponse.Fail("You can only manage your own schedule.", "FORBIDDEN"));
+        }
+
         var result = await _svc.AddScheduleAsync(id, request, ct);
         return result.Success ? Ok(result) : BadRequest(result);
     }
@@ -112,6 +121,15 @@ public class DoctorsController : ControllerBase
     [Authorize(Policy = "permission:doctor.schedule.manage")]
     public async Task<IActionResult> RemoveSchedule(int id, int scheduleId, CancellationToken ct)
     {
+        if (User.IsInRole("Doctor") && !User.IsInRole("SystemAdmin") && !User.IsInRole("ClinicAdmin"))
+        {
+            var userId = User.GetUserId();
+            if (userId == null) return Unauthorized();
+            var doctor = await _svc.GetByUserIdAsync(userId, ct);
+            if (doctor == null || doctor.Id != id)
+                return StatusCode(StatusCodes.Status403Forbidden, Shefaa.Application.Common.ApiResponse.Fail("You can only manage your own schedule.", "FORBIDDEN"));
+        }
+
         var result = await _svc.RemoveScheduleAsync(id, scheduleId, ct);
         return result.Success ? Ok(result) : NotFound(result);
     }
@@ -123,6 +141,14 @@ public class DoctorsController : ControllerBase
         if (date == default) date = DateTime.UtcNow.Date;
         var slots = await _svc.GetAvailableSlotsAsync(id, date, clinicId, ct);
         return Ok(slots);
+    }
+
+    [HttpGet("{id:int}/availability-calendar")]
+    [AllowAnonymous]
+    public async Task<IActionResult> GetAvailabilityCalendar(int id, [FromQuery] int? clinicId = null, [FromQuery] int days = 14, CancellationToken ct = default)
+    {
+        var cal = await _svc.GetAvailabilityCalendarAsync(id, clinicId, days, ct);
+        return Ok(cal);
     }
 
     [HttpGet("{id:int}/time-off")]

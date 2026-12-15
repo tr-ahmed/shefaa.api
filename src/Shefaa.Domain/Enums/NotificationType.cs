@@ -9,5 +9,7 @@ public enum NotificationType
     AppointmentReminder = 5,
     PrescriptionReady = 6,
     MedicalRecordUpdated = 7,
+    NewMessage = 8,
+    QueueCalled = 9,
     General = 99
 }

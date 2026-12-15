@@ -51,6 +51,19 @@ public class Appointment : BaseEntity
 
     public string? ConfirmationCode { get; set; }
 
+    // Queue & Walk-in management
+    public bool IsWalkIn { get; set; }
+    public int? QueueNumber { get; set; }
+    public DateTime? CheckedInAt { get; set; }
+
+    // Telemedicine
+    public bool IsTelemedicine { get; set; }
+    public string? TelemedicineUrl { get; set; }
+
+    // Automated reminders tracking
+    public bool Reminder24hSent { get; set; }
+    public bool Reminder2hSent { get; set; }
+
     // Navigation
     public MedicalRecords.MedicalRecord? MedicalRecord { get; set; }
     public Reviews.Review? Review { get; set; }

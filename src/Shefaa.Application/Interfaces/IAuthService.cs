@@ -23,4 +23,10 @@ public interface IAuthService
     Task<ApiResponse> DeleteUserAsync(string userId, CancellationToken ct = default);
     Task<ApiResponse> AdminResetPasswordAsync(string userId, string newPassword, CancellationToken ct = default);
     Task<ApiResponse> UpdateUserRoleAsync(string userId, string newRole, CancellationToken ct = default);
+
+    // Email verification & 2FA
+    Task<ApiResponse> SendVerificationEmailAsync(string userId, string frontendBaseUrl, CancellationToken ct = default);
+    Task<ApiResponse> VerifyEmailAsync(VerifyEmailRequest request, CancellationToken ct = default);
+    Task<ApiResponse> ToggleTwoFactorAsync(string userId, bool enable, CancellationToken ct = default);
+    Task<ApiResponse<AuthResponse>> VerifyTwoFactorLoginAsync(VerifyTwoFactorRequest request, CancellationToken ct = default);
 }

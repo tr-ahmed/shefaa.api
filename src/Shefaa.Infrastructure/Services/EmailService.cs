@@ -33,8 +33,8 @@ public class EmailService : IEmailService
     {
         if (!_settings.Enabled)
         {
-            // Dev mode: log instead of actually sending.
-            _logger.LogInformation("[Email DISABLED] To: {To} Subject: {Subject}\n{Body}", to, subject, htmlBody);
+            // Dev mode: log metadata only (never log HTML body containing sensitive reset tokens).
+            _logger.LogInformation("[Email DISABLED] To: {To} Subject: {Subject}", to, subject);
             return;
         }
 
@@ -59,25 +59,58 @@ public class EmailService : IEmailService
     public Task SendPasswordResetAsync(string to, string resetLink, CancellationToken ct = default)
     {
         var subject = "Reset your Shefaa password";
+        var encodedLink = WebUtility.HtmlEncode(resetLink);
         var body = $@"<p>We received a request to reset your password.</p>
                       <p>Click the link below to set a new password (valid for 1 hour):</p>
-                      <p><a href=""{resetLink}"">Reset password</a></p>
+                      <p><a href=""{encodedLink}"">Reset password</a></p>
                       <p>If you did not request this, you can safely ignore this email.</p>";
+        return SendAsync(to, subject, body, ct);
+    }
+
+    public Task SendEmailVerificationAsync(string to, string verificationLink, CancellationToken ct = default)
+    {
+        var subject = "Verify your Shefaa email address";
+        var encodedLink = WebUtility.HtmlEncode(verificationLink);
+        var body = $@"<p>Welcome to Shefaa!</p>
+                      <p>Please confirm your email address by clicking the link below:</p>
+                      <p><a href=""{encodedLink}"">Verify Email Address</a></p>";
+        return SendAsync(to, subject, body, ct);
+    }
+
+    public Task SendTwoFactorCodeAsync(string to, string code, CancellationToken ct = default)
+    {
+        var subject = "Your Shefaa verification code";
+        var body = $@"<p>Your two-factor authentication (2FA) code is:</p>
+                      <h2 style=""letter-spacing:4px;font-family:monospace;"">{WebUtility.HtmlEncode(code)}</h2>
+                      <p>This code expires in 10 minutes. Do not share it with anyone.</p>";
         return SendAsync(to, subject, body, ct);
     }
 
     public Task SendAppointmentConfirmationAsync(string to, string patientName, string doctorName, DateTime scheduledStart, string clinicName, string confirmationCode, CancellationToken ct = default)
     {
         var subject = $"Appointment confirmation #{confirmationCode}";
-        var body = $@"<p>Dear {patientName},</p>
+        var body = $@"<p>Dear {WebUtility.HtmlEncode(patientName)},</p>
                       <p>Your appointment is confirmed:</p>
                       <ul>
-                        <li><b>Doctor:</b> Dr. {doctorName}</li>
-                        <li><b>Clinic:</b> {clinicName}</li>
+                        <li><b>Doctor:</b> Dr. {WebUtility.HtmlEncode(doctorName)}</li>
+                        <li><b>Clinic:</b> {WebUtility.HtmlEncode(clinicName)}</li>
                         <li><b>When:</b> {scheduledStart:dddd, dd MMM yyyy HH:mm}</li>
-                        <li><b>Confirmation code:</b> {confirmationCode}</li>
+                        <li><b>Confirmation code:</b> {WebUtility.HtmlEncode(confirmationCode)}</li>
                       </ul>
                       <p>Please arrive 10 minutes early.</p>";
+        return SendAsync(to, subject, body, ct);
+    }
+
+    public Task SendAppointmentReminderAsync(string to, string patientName, string doctorName, DateTime scheduledStart, string clinicName, int hoursBefore, CancellationToken ct = default)
+    {
+        var subject = $"Reminder: Appointment in {hoursBefore} hour(s)";
+        var body = $@"<p>Dear {WebUtility.HtmlEncode(patientName)},</p>
+                      <p>This is a friendly reminder of your upcoming appointment in approximately <b>{hoursBefore} hour(s)</b>:</p>
+                      <ul>
+                        <li><b>Doctor:</b> Dr. {WebUtility.HtmlEncode(doctorName)}</li>
+                        <li><b>Clinic:</b> {WebUtility.HtmlEncode(clinicName)}</li>
+                        <li><b>When:</b> {scheduledStart:dddd, dd MMM yyyy HH:mm} UTC</li>
+                      </ul>";
         return SendAsync(to, subject, body, ct);
     }
 }

@@ -21,6 +21,7 @@ public class AppointmentConfiguration : IEntityTypeConfiguration<Appointment>
         builder.Property(a => a.PaymentReference).HasMaxLength(200);
         builder.Property(a => a.PaymentMethod).HasConversion<int>();
         builder.Property(a => a.ConfirmationCode).HasMaxLength(50);
+        builder.Property(a => a.TelemedicineUrl).HasMaxLength(500);
 
         builder.HasOne(a => a.Patient)
             .WithMany(p => p.Appointments)
@@ -40,6 +41,8 @@ public class AppointmentConfiguration : IEntityTypeConfiguration<Appointment>
         builder.HasIndex(a => a.ScheduledStart);
         builder.HasIndex(a => new { a.DoctorId, a.ScheduledStart });
         builder.HasIndex(a => new { a.PatientId, a.ScheduledStart });
+        builder.HasIndex(a => new { a.ClinicId, a.ScheduledStart });
+        builder.HasIndex(a => new { a.ClinicId, a.Status });
         builder.HasIndex(a => a.Status);
         builder.HasIndex(a => a.ConfirmationCode).IsUnique();
     }

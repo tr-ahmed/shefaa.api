@@ -34,6 +34,7 @@ public interface IClinicService
     Task<IReadOnlyList<ClinicStaffDto>> GetClinicStaffAsync(int clinicId, CancellationToken ct = default);
     Task<ApiResponse<ClinicStaffDto>> AddStaffAsync(int clinicId, CreateClinicStaffRequest request, string currentUserId, CancellationToken ct = default);
     Task<ApiResponse> RemoveStaffAsync(int clinicId, int staffId, CancellationToken ct = default);
+    Task<bool> CanUserManageClinicAsync(int clinicId, string userId, bool allowStaff = false, CancellationToken ct = default);
 }
 
 public interface IDoctorService
@@ -48,6 +49,7 @@ public interface IDoctorService
     Task<ApiResponse<DoctorScheduleDto>> AddScheduleAsync(int doctorId, CreateDoctorScheduleRequest request, CancellationToken ct = default);
     Task<ApiResponse> RemoveScheduleAsync(int doctorId, int scheduleId, CancellationToken ct = default);
     Task<IReadOnlyList<TimeSlotDto>> GetAvailableSlotsAsync(int doctorId, DateTime date, int? clinicId, CancellationToken ct = default);
+    Task<IReadOnlyList<DayAvailabilityDto>> GetAvailabilityCalendarAsync(int doctorId, int? clinicId, int days = 14, CancellationToken ct = default);
     Task<IReadOnlyList<Shefaa.Application.DTOs.Clinics.ClinicDto>> GetClinicsAsync(int doctorId, CancellationToken ct = default);
     Task<IReadOnlyList<DoctorTimeOffDto>> GetTimeOffAsync(int doctorId, CancellationToken ct = default);
     Task<ApiResponse<DoctorTimeOffDto>> AddTimeOffAsync(int doctorId, CreateDoctorTimeOffRequest request, string currentUserId, CancellationToken ct = default);
@@ -74,6 +76,10 @@ public interface IAppointmentService
     Task<ApiResponse> RescheduleAsync(int id, RescheduleAppointmentRequest request, string currentUserId, CancellationToken ct = default);
     Task<ApiResponse> UpdateStatusAsync(int id, Domain.Enums.AppointmentStatus newStatus, string? notes, string currentUserId, CancellationToken ct = default);
     Task<ApiResponse<AppointmentDto>> MarkPaidAsync(int id, MarkAppointmentPaidRequest request, string currentUserId, CancellationToken ct = default);
+    Task<ApiResponse<AppointmentDto>> CreateWalkInAsync(WalkInAppointmentRequest request, string currentUserId, CancellationToken ct = default);
+    Task<ApiResponse<AppointmentDto>> CheckInAsync(int id, string currentUserId, CancellationToken ct = default);
+    Task<ClinicQueueSummaryDto> GetQueueAsync(int clinicId, int? doctorId, DateTime? date, CancellationToken ct = default);
+    Task<ApiResponse<AppointmentDto>> CallNextInQueueAsync(int clinicId, int doctorId, string currentUserId, CancellationToken ct = default);
 }
 
 public interface IMedicalRecordService

@@ -136,27 +136,48 @@ public class DoctorService : IDoctorService
             UserType = UserType.Doctor,
             EmailConfirmed = true
         };
-        var createResult = await _userManager.CreateAsync(user, request.Password);
-        if (!createResult.Succeeded)
-            return ApiResponse<DoctorDto>.Fail("User creation failed.", createResult.Errors.Select(e => e.Description).ToArray());
-
-        await _userManager.AddToRoleAsync(user, "Doctor");
-
-        var doctor = new Doctor
+        Doctor doctor;
+        await using (var tx = await _db.Database.BeginTransactionAsync(ct))
         {
-            UserId = user.Id,
-            SpecialtyId = request.SpecialtyId,
-            LicenseNumber = request.LicenseNumber,
-            YearsOfExperience = request.YearsOfExperience,
-            Biography = request.Biography,
-            Education = request.Education,
-            DefaultConsultationFee = request.DefaultConsultationFee,
-            DefaultAppointmentDurationMinutes = request.DefaultAppointmentDurationMinutes,
-            IsAvailableForBooking = true,
-            IsActive = true
-        };
-        _db.Doctors.Add(doctor);
-        await _db.SaveChangesAsync(ct);
+            try
+            {
+                var createResult = await _userManager.CreateAsync(user, request.Password);
+                if (!createResult.Succeeded)
+                {
+                    await tx.RollbackAsync(ct);
+                    return ApiResponse<DoctorDto>.Fail("User creation failed.", createResult.Errors.Select(e => e.Description).ToArray());
+                }
+
+                var roleResult = await _userManager.AddToRoleAsync(user, "Doctor");
+                if (!roleResult.Succeeded)
+                {
+                    await tx.RollbackAsync(ct);
+                    return ApiResponse<DoctorDto>.Fail("Role assignment failed.", roleResult.Errors.Select(e => e.Description).ToArray());
+                }
+
+                doctor = new Doctor
+                {
+                    UserId = user.Id,
+                    SpecialtyId = request.SpecialtyId,
+                    LicenseNumber = request.LicenseNumber,
+                    YearsOfExperience = request.YearsOfExperience,
+                    Biography = request.Biography,
+                    Education = request.Education,
+                    DefaultConsultationFee = request.DefaultConsultationFee,
+                    DefaultAppointmentDurationMinutes = request.DefaultAppointmentDurationMinutes,
+                    IsAvailableForBooking = true,
+                    IsActive = true
+                };
+                _db.Doctors.Add(doctor);
+                await _db.SaveChangesAsync(ct);
+                await tx.CommitAsync(ct);
+            }
+            catch
+            {
+                await tx.RollbackAsync(ct);
+                throw;
+            }
+        }
 
         var dto = await GetByIdAsync(doctor.Id, ct);
         return ApiResponse<DoctorDto>.Ok(dto!, "Doctor profile created.");
@@ -194,7 +215,17 @@ public class DoctorService : IDoctorService
         var entity = await _db.Doctors.FirstOrDefaultAsync(d => d.Id == id, ct);
         if (entity == null) return ApiResponse.Fail("Doctor not found.", "NOT_FOUND");
         entity.IsDeleted = true;
+        entity.IsActive = false;
         entity.DeletedAt = DateTime.UtcNow;
+
+        var linkedUser = await _userManager.FindByIdAsync(entity.UserId);
+        if (linkedUser != null)
+        {
+            linkedUser.IsActive = false;
+            linkedUser.UpdatedAt = DateTime.UtcNow;
+            await _userManager.UpdateAsync(linkedUser);
+        }
+
         await _db.SaveChangesAsync(ct);
         return ApiResponse.Ok("Doctor deleted.");
     }
@@ -230,6 +261,25 @@ public class DoctorService : IDoctorService
         if (!TimeSpan.TryParse(request.StartTime, out var start) || !TimeSpan.TryParse(request.EndTime, out var end) || start >= end)
             return ApiResponse<DoctorScheduleDto>.Fail("Invalid time range.", "INVALID_TIME");
 
+        // Prevent overlapping shifts on the same day for this doctor
+        var overlaps = await _db.DoctorSchedules.AsNoTracking().AnyAsync(s =>
+            s.DoctorId == doctorId
+            && s.IsActive
+            && s.DayOfWeek == request.DayOfWeek
+            && s.StartTime < end
+            && s.EndTime > start, ct);
+        if (overlaps)
+            return ApiResponse<DoctorScheduleDto>.Fail("This schedule overlaps with an existing shift on the same day.", "SCHEDULE_OVERLAP");
+
+        string? clinicName = null;
+        if (request.ClinicId.HasValue)
+        {
+            clinicName = await _db.Clinics.AsNoTracking()
+                .Where(c => c.Id == request.ClinicId.Value)
+                .Select(c => c.Name)
+                .FirstOrDefaultAsync(ct);
+        }
+
         var schedule = new DoctorSchedule
         {
             DoctorId = doctorId,
@@ -250,6 +300,7 @@ public class DoctorService : IDoctorService
             Id = schedule.Id,
             DoctorId = schedule.DoctorId,
             ClinicId = schedule.ClinicId,
+            ClinicName = clinicName,
             DayOfWeek = schedule.DayOfWeek,
             StartTime = schedule.StartTime.ToString(@"hh\:mm"),
             EndTime = schedule.EndTime.ToString(@"hh\:mm"),
@@ -271,24 +322,30 @@ public class DoctorService : IDoctorService
 
     public async Task<IReadOnlyList<TimeSlotDto>> GetAvailableSlotsAsync(int doctorId, DateTime date, int? clinicId, CancellationToken ct = default)
     {
-        var dayOfWeek = (WeekDay)(int)date.DayOfWeek;
+        var doctorAvailable = await _db.Doctors.AsNoTracking()
+            .AnyAsync(d => d.Id == doctorId && d.IsActive && d.IsAvailableForBooking, ct);
+        if (!doctorAvailable) return Array.Empty<TimeSlotDto>();
+
+        var targetDate = DateTime.SpecifyKind(date.Date, DateTimeKind.Utc);
+        var dayOfWeek = (WeekDay)(int)targetDate.DayOfWeek;
         var schedules = await _db.DoctorSchedules.AsNoTracking()
             .Where(s => s.DoctorId == doctorId
                 && s.IsActive
                 && s.DayOfWeek == dayOfWeek
+                && (s.EffectiveFrom == null || s.EffectiveFrom <= targetDate)
+                && (s.EffectiveTo == null || s.EffectiveTo >= targetDate)
                 && (clinicId == null || s.ClinicId == null || s.ClinicId == clinicId))
+            .OrderBy(s => s.StartTime)
             .ToListAsync(ct);
 
         if (schedules.Count == 0) return Array.Empty<TimeSlotDto>();
 
-        // Time off blocks
-        var dayStart = date.Date;
+        var dayStart = targetDate;
         var dayEnd = dayStart.AddDays(1);
         var timeOff = await _db.DoctorTimeOffs.AsNoTracking()
             .Where(t => t.DoctorId == doctorId && t.StartAt < dayEnd && t.EndAt > dayStart)
             .ToListAsync(ct);
 
-        // Existing appointments that block slots
         var existing = await _db.Appointments.AsNoTracking()
             .Where(a => a.DoctorId == doctorId
                 && a.ScheduledStart >= dayStart
@@ -298,42 +355,124 @@ public class DoctorService : IDoctorService
             .Select(a => new { a.ScheduledStart, a.ScheduledEnd })
             .ToListAsync(ct);
 
+        var seenStarts = new HashSet<DateTime>();
         var slots = new List<TimeSlotDto>();
+        var nowUtc = DateTime.UtcNow;
+
         foreach (var s in schedules)
         {
-            var cursor = date.Date.Add(s.StartTime);
-            var scheduleEnd = date.Date.Add(s.EndTime);
-            var step = TimeSpan.FromMinutes(s.SlotDurationMinutes);
+            var cursor = DateTime.SpecifyKind(targetDate.Add(s.StartTime), DateTimeKind.Utc);
+            var scheduleEnd = DateTime.SpecifyKind(targetDate.Add(s.EndTime), DateTimeKind.Utc);
+            var step = TimeSpan.FromMinutes(Math.Max(5, s.SlotDurationMinutes));
 
             while (cursor + step <= scheduleEnd)
             {
                 var slotEnd = cursor + step;
-                bool isAvailable = true;
-
-                // Time off overlap?
-                if (timeOff.Any(t => t.StartAt < slotEnd && t.EndAt > cursor))
+                if (seenStarts.Add(cursor))
                 {
-                    isAvailable = false;
-                }
+                    bool isAvailable = cursor > nowUtc
+                        && !timeOff.Any(t => t.StartAt < slotEnd && t.EndAt > cursor)
+                        && !existing.Any(a => a.ScheduledStart < slotEnd && a.ScheduledEnd > cursor);
 
-                // Already booked?
-                if (isAvailable && existing.Any(a => a.ScheduledStart < slotEnd && a.ScheduledEnd > cursor))
-                {
-                    isAvailable = false;
+                    slots.Add(new TimeSlotDto { Start = cursor, End = slotEnd, IsAvailable = isAvailable });
                 }
-
-                // Past slot?
-                if (cursor <= DateTime.UtcNow)
-                {
-                    isAvailable = false;
-                }
-
-                slots.Add(new TimeSlotDto { Start = cursor, End = slotEnd, IsAvailable = isAvailable });
                 cursor = slotEnd;
             }
         }
 
-        return slots;
+        return slots.OrderBy(x => x.Start).ToList();
+    }
+
+    public async Task<IReadOnlyList<DayAvailabilityDto>> GetAvailabilityCalendarAsync(int doctorId, int? clinicId, int days = 14, CancellationToken ct = default)
+    {
+        days = Math.Clamp(days, 1, 30);
+        var startDay = DateTime.SpecifyKind(DateTime.UtcNow.Date, DateTimeKind.Utc);
+        var endDay = startDay.AddDays(days);
+
+        var doctorAvailable = await _db.Doctors.AsNoTracking()
+            .AnyAsync(d => d.Id == doctorId && d.IsActive && d.IsAvailableForBooking, ct);
+
+        var schedules = doctorAvailable
+            ? await _db.DoctorSchedules.AsNoTracking()
+                .Where(s => s.DoctorId == doctorId
+                    && s.IsActive
+                    && (clinicId == null || s.ClinicId == null || s.ClinicId == clinicId))
+                .ToListAsync(ct)
+            : new List<DoctorSchedule>();
+
+        var timeOffs = doctorAvailable
+            ? await _db.DoctorTimeOffs.AsNoTracking()
+                .Where(t => t.DoctorId == doctorId && t.StartAt < endDay && t.EndAt > startDay)
+                .ToListAsync(ct)
+            : new List<DoctorTimeOff>();
+
+        var bookings = doctorAvailable
+            ? await _db.Appointments.AsNoTracking()
+                .Where(a => a.DoctorId == doctorId
+                    && a.ScheduledStart >= startDay
+                    && a.ScheduledStart < endDay
+                    && a.Status != AppointmentStatus.Cancelled
+                    && a.Status != AppointmentStatus.NoShow)
+                .Select(a => new { a.ScheduledStart, a.ScheduledEnd })
+                .ToListAsync(ct)
+            : new();
+
+        var nowUtc = DateTime.UtcNow;
+        var result = new List<DayAvailabilityDto>(days);
+
+        for (int i = 0; i < days; i++)
+        {
+            var day = startDay.AddDays(i);
+            var dow = (WeekDay)(int)day.DayOfWeek;
+            var daySchedules = schedules
+                .Where(s => s.DayOfWeek == dow
+                    && (s.EffectiveFrom == null || s.EffectiveFrom <= day)
+                    && (s.EffectiveTo == null || s.EffectiveTo >= day))
+                .ToList();
+
+            var dayEnd = day.AddDays(1);
+            var dayTimeOff = timeOffs.Where(t => t.StartAt < dayEnd && t.EndAt > day).ToList();
+            var isFullTimeOff = dayTimeOff.Any(t => t.IsFullDay || (t.StartAt <= day && t.EndAt >= dayEnd));
+
+            int total = 0;
+            int available = 0;
+            var seen = new HashSet<DateTime>();
+
+            foreach (var s in daySchedules)
+            {
+                var cursor = DateTime.SpecifyKind(day.Add(s.StartTime), DateTimeKind.Utc);
+                var schedEnd = DateTime.SpecifyKind(day.Add(s.EndTime), DateTimeKind.Utc);
+                var step = TimeSpan.FromMinutes(Math.Max(5, s.SlotDurationMinutes));
+
+                while (cursor + step <= schedEnd)
+                {
+                    var slotEnd = cursor + step;
+                    if (seen.Add(cursor))
+                    {
+                        total++;
+                        if (cursor > nowUtc
+                            && !dayTimeOff.Any(t => t.StartAt < slotEnd && t.EndAt > cursor)
+                            && !bookings.Any(a => a.ScheduledStart < slotEnd && a.ScheduledEnd > cursor))
+                        {
+                            available++;
+                        }
+                    }
+                    cursor = slotEnd;
+                }
+            }
+
+            result.Add(new DayAvailabilityDto
+            {
+                Date = day.ToString("yyyy-MM-dd"),
+                DayOfWeek = dow,
+                TotalSlots = total,
+                AvailableSlots = available,
+                HasSchedule = daySchedules.Count > 0,
+                IsTimeOff = isFullTimeOff
+            });
+        }
+
+        return result;
     }
 
     public async Task<IReadOnlyList<ClinicDto>> GetClinicsAsync(int doctorId, CancellationToken ct = default)

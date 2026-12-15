@@ -35,3 +35,13 @@ public class CreateDoctorScheduleRequest
     public DateTime? EffectiveFrom { get; set; }
     public DateTime? EffectiveTo { get; set; }
 }
+
+public class DayAvailabilityDto
+{
+    public string Date { get; set; } = string.Empty; // yyyy-MM-dd
+    public WeekDay DayOfWeek { get; set; }
+    public int AvailableSlots { get; set; }
+    public int TotalSlots { get; set; }
+    public bool HasSchedule { get; set; }
+    public bool IsTimeOff { get; set; }
+}

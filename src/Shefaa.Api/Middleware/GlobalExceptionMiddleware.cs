@@ -33,12 +33,26 @@ public class GlobalExceptionMiddleware
         }
     }
 
+    private static readonly JsonSerializerOptions JsonOptions = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        DictionaryKeyPolicy = JsonNamingPolicy.CamelCase
+    };
+
     private async Task HandleAsync(HttpContext context, Exception ex)
     {
+        if (context.Response.HasStarted)
+        {
+            _logger.LogWarning("Response already started; cannot write error response for {Path}", context.Request.Path);
+            return;
+        }
+
         var status = ex switch
         {
             KeyNotFoundException => HttpStatusCode.NotFound,
-            UnauthorizedAccessException => HttpStatusCode.Unauthorized,
+            UnauthorizedAccessException => context.User.Identity?.IsAuthenticated == true
+                ? HttpStatusCode.Forbidden
+                : HttpStatusCode.Unauthorized,
             ArgumentException => HttpStatusCode.BadRequest,
             InvalidOperationException => HttpStatusCode.BadRequest,
             _ => HttpStatusCode.InternalServerError
@@ -54,11 +68,6 @@ public class GlobalExceptionMiddleware
                 : Array.Empty<string>()
         );
 
-        var options = new JsonSerializerOptions
-        {
-            PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-            DictionaryKeyPolicy = JsonNamingPolicy.CamelCase
-        };
-        await context.Response.WriteAsync(JsonSerializer.Serialize(response, options));
+        await context.Response.WriteAsync(JsonSerializer.Serialize(response, JsonOptions));
     }
 }

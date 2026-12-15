@@ -209,23 +209,44 @@ public class ClinicService : IClinicService
             CreatedBy = currentUserId
         };
 
-        var userResult = await _userManager.CreateAsync(user, request.Password);
-        if (!userResult.Succeeded)
-            return ApiResponse<ClinicStaffDto>.Fail("User creation failed.", userResult.Errors.Select(e => e.Description).ToArray());
-
-        await _userManager.AddToRoleAsync(user, "ClinicStaff");
-
-        var entity = new ClinicStaff
+        ClinicStaff entity;
+        await using (var tx = await _db.Database.BeginTransactionAsync(ct))
         {
-            UserId = user.Id,
-            ClinicId = clinicId,
-            Position = request.Position.Trim(),
-            Role = request.Role,
-            IsActive = request.IsActive,
-            CreatedBy = currentUserId
-        };
-        _db.ClinicStaff.Add(entity);
-        await _db.SaveChangesAsync(ct);
+            try
+            {
+                var userResult = await _userManager.CreateAsync(user, request.Password);
+                if (!userResult.Succeeded)
+                {
+                    await tx.RollbackAsync(ct);
+                    return ApiResponse<ClinicStaffDto>.Fail("User creation failed.", userResult.Errors.Select(e => e.Description).ToArray());
+                }
+
+                var roleResult = await _userManager.AddToRoleAsync(user, "ClinicStaff");
+                if (!roleResult.Succeeded)
+                {
+                    await tx.RollbackAsync(ct);
+                    return ApiResponse<ClinicStaffDto>.Fail("Role assignment failed.", roleResult.Errors.Select(e => e.Description).ToArray());
+                }
+
+                entity = new ClinicStaff
+                {
+                    UserId = user.Id,
+                    ClinicId = clinicId,
+                    Position = request.Position.Trim(),
+                    Role = request.Role,
+                    IsActive = request.IsActive,
+                    CreatedBy = currentUserId
+                };
+                _db.ClinicStaff.Add(entity);
+                await _db.SaveChangesAsync(ct);
+                await tx.CommitAsync(ct);
+            }
+            catch
+            {
+                await tx.RollbackAsync(ct);
+                throw;
+            }
+        }
 
         var dto = await _db.ClinicStaff.AsNoTracking()
             .Where(s => s.Id == entity.Id)
@@ -252,9 +273,34 @@ public class ClinicService : IClinicService
         var entity = await _db.ClinicStaff.FirstOrDefaultAsync(x => x.Id == staffId && x.ClinicId == clinicId, ct);
         if (entity == null) return ApiResponse.Fail("Clinic staff not found.", "NOT_FOUND");
         entity.IsDeleted = true;
+        entity.IsActive = false;
         entity.DeletedAt = DateTime.UtcNow;
+
+        var linkedUser = await _userManager.FindByIdAsync(entity.UserId);
+        if (linkedUser != null)
+        {
+            linkedUser.IsActive = false;
+            linkedUser.UpdatedAt = DateTime.UtcNow;
+            await _userManager.UpdateAsync(linkedUser);
+        }
+
         await _db.SaveChangesAsync(ct);
         return ApiResponse.Ok("Clinic staff removed.");
+    }
+
+    public async Task<bool> CanUserManageClinicAsync(int clinicId, string userId, bool allowStaff = false, CancellationToken ct = default)
+    {
+        var isOwner = await _db.Clinics.AsNoTracking()
+            .AnyAsync(c => c.Id == clinicId && c.OwnerUserId == userId, ct);
+        if (isOwner) return true;
+
+        if (allowStaff)
+        {
+            return await _db.ClinicStaff.AsNoTracking()
+                .AnyAsync(s => s.ClinicId == clinicId && s.UserId == userId && s.IsActive && !s.IsDeleted, ct);
+        }
+
+        return false;
     }
 
     public async Task<ApiResponse<ClinicDto>> UpdateAsync(int id, UpdateClinicRequest request, CancellationToken ct = default)
@@ -317,12 +363,14 @@ public class ClinicService : IClinicService
         var doctor = await _db.Doctors.AnyAsync(d => d.Id == request.DoctorId, ct);
         if (!doctor) return ApiResponse<ClinicDoctorDto>.Fail("Doctor not found.", "DOCTOR_NOT_FOUND");
 
-        var existing = await _db.ClinicDoctors.FirstOrDefaultAsync(cd => cd.ClinicId == clinicId && cd.DoctorId == request.DoctorId, ct);
+        var existing = await _db.ClinicDoctors.IgnoreQueryFilters()
+            .FirstOrDefaultAsync(cd => cd.ClinicId == clinicId && cd.DoctorId == request.DoctorId, ct);
         if (existing != null)
         {
             existing.ConsultationFee = request.ConsultationFee ?? existing.ConsultationFee;
             existing.IsPrimary = request.IsPrimary;
             existing.IsDeleted = false;
+            existing.DeletedAt = null;
         }
         else
         {
