@@ -4,6 +4,13 @@ using Shefaa.Domain.Enums;
 
 namespace Shefaa.Application.DTOs.Clinics;
 
+public class ClinicSpecialtyItemDto
+{
+    public int Id { get; set; }
+    public string Name { get; set; } = string.Empty;
+    public string? NameAr { get; set; }
+}
+
 public class ClinicDto
 {
     public int Id { get; set; }
@@ -26,6 +33,8 @@ public class ClinicDto
     public int? SpecialtyId { get; set; }
     public string? SpecialtyName { get; set; }
     public string? SpecialtyNameAr { get; set; }
+    public List<int> SpecialtyIds { get; set; } = new();
+    public List<ClinicSpecialtyItemDto> Specialties { get; set; } = new();
 }
 
 public class CreateClinicRequest
@@ -64,6 +73,7 @@ public class CreateClinicRequest
     public string? LogoUrl { get; set; }
 
     public int? SpecialtyId { get; set; }
+    public List<int>? SpecialtyIds { get; set; }
 }
 
 public class UpdateClinicRequest
@@ -104,6 +114,7 @@ public class UpdateClinicRequest
     public bool IsActive { get; set; } = true;
 
     public int? SpecialtyId { get; set; }
+    public List<int>? SpecialtyIds { get; set; }
 }
 
 public class ClinicDoctorDto

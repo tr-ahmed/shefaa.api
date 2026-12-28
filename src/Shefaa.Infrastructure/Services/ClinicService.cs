@@ -39,7 +39,8 @@ public class ClinicService : IClinicService
             var term = search.Trim().ToLower();
             query = query.Where(c => c.Name.ToLower().Contains(term)
                 || (c.NameAr != null && c.NameAr.ToLower().Contains(term))
-                || (c.Address != null && c.Address.ToLower().Contains(term)));
+                || (c.Address != null && c.Address.ToLower().Contains(term))
+                || c.ClinicSpecialties.Any(cs => !cs.IsDeleted && (cs.Specialty.Name.ToLower().Contains(term) || (cs.Specialty.NameAr != null && cs.Specialty.NameAr.ToLower().Contains(term)))));
         }
 
         var total = await query.CountAsync(ct);
@@ -68,16 +69,24 @@ public class ClinicService : IClinicService
                 DoctorsCount = c.ClinicDoctors.Count(cd => !cd.IsDeleted),
                 SpecialtyId = c.SpecialtyId,
                 SpecialtyName = c.Specialty != null ? c.Specialty.Name : null,
-                SpecialtyNameAr = c.Specialty != null ? c.Specialty.NameAr : null
+                SpecialtyNameAr = c.Specialty != null ? c.Specialty.NameAr : null,
+                SpecialtyIds = c.ClinicSpecialties.Where(cs => !cs.IsDeleted).Select(cs => cs.SpecialtyId).ToList(),
+                Specialties = c.ClinicSpecialties.Where(cs => !cs.IsDeleted).Select(cs => new ClinicSpecialtyItemDto
+                {
+                    Id = cs.SpecialtyId,
+                    Name = cs.Specialty.Name,
+                    NameAr = cs.Specialty.NameAr
+                }).ToList()
             })
             .ToListAsync(ct);
 
+        foreach (var item in items) EnsureLegacySpecialtyIncluded(item);
         return new PagedResult<ClinicDto> { Items = items, TotalCount = total, Page = page, PageSize = pageSize };
     }
 
     public async Task<ClinicDto?> GetByIdAsync(int id, CancellationToken ct = default)
     {
-        return await _db.Clinics.AsNoTracking()
+        var dto = await _db.Clinics.AsNoTracking()
             .Where(c => c.Id == id)
             .Select(c => new ClinicDto
             {
@@ -100,14 +109,24 @@ public class ClinicService : IClinicService
                 DoctorsCount = c.ClinicDoctors.Count(cd => !cd.IsDeleted),
                 SpecialtyId = c.SpecialtyId,
                 SpecialtyName = c.Specialty != null ? c.Specialty.Name : null,
-                SpecialtyNameAr = c.Specialty != null ? c.Specialty.NameAr : null
+                SpecialtyNameAr = c.Specialty != null ? c.Specialty.NameAr : null,
+                SpecialtyIds = c.ClinicSpecialties.Where(cs => !cs.IsDeleted).Select(cs => cs.SpecialtyId).ToList(),
+                Specialties = c.ClinicSpecialties.Where(cs => !cs.IsDeleted).Select(cs => new ClinicSpecialtyItemDto
+                {
+                    Id = cs.SpecialtyId,
+                    Name = cs.Specialty.Name,
+                    NameAr = cs.Specialty.NameAr
+                }).ToList()
             })
             .FirstOrDefaultAsync(ct);
+
+        if (dto != null) EnsureLegacySpecialtyIncluded(dto);
+        return dto;
     }
 
     public async Task<ClinicDto?> GetByOwnerUserIdAsync(string userId, CancellationToken ct = default)
     {
-        return await _db.Clinics.AsNoTracking()
+        var dto = await _db.Clinics.AsNoTracking()
             .Where(c => c.OwnerUserId == userId && !c.IsDeleted)
             .Select(c => new ClinicDto
             {
@@ -130,13 +149,24 @@ public class ClinicService : IClinicService
                 DoctorsCount = c.ClinicDoctors.Count(cd => !cd.IsDeleted),
                 SpecialtyId = c.SpecialtyId,
                 SpecialtyName = c.Specialty != null ? c.Specialty.Name : null,
-                SpecialtyNameAr = c.Specialty != null ? c.Specialty.NameAr : null
+                SpecialtyNameAr = c.Specialty != null ? c.Specialty.NameAr : null,
+                SpecialtyIds = c.ClinicSpecialties.Where(cs => !cs.IsDeleted).Select(cs => cs.SpecialtyId).ToList(),
+                Specialties = c.ClinicSpecialties.Where(cs => !cs.IsDeleted).Select(cs => new ClinicSpecialtyItemDto
+                {
+                    Id = cs.SpecialtyId,
+                    Name = cs.Specialty.Name,
+                    NameAr = cs.Specialty.NameAr
+                }).ToList()
             })
             .FirstOrDefaultAsync(ct);
+
+        if (dto != null) EnsureLegacySpecialtyIncluded(dto);
+        return dto;
     }
 
     public async Task<ApiResponse<ClinicDto>> CreateAsync(CreateClinicRequest request, string currentUserId, CancellationToken ct = default)
     {
+        var specialtyIds = NormalizeSpecialtyIds(request.SpecialtyIds, request.SpecialtyId);
         var entity = new Clinic
         {
             Name = request.Name.Trim(),
@@ -151,15 +181,17 @@ public class ClinicService : IClinicService
             Latitude = request.Latitude,
             Longitude = request.Longitude,
             LogoUrl = request.LogoUrl,
-            SpecialtyId = request.SpecialtyId,
+            SpecialtyId = specialtyIds.Count > 0 ? specialtyIds[0] : null,
             IsActive = true,
             OwnerUserId = currentUserId
         };
         _db.Clinics.Add(entity);
         await _db.SaveChangesAsync(ct);
 
+        await SyncClinicSpecialtiesAsync(entity.Id, specialtyIds, ct);
+
         var dto = await GetByIdAsync(entity.Id, ct);
-        return ApiResponse<ClinicDto>.Ok(dto!, "Clinic created.");
+        return ApiResponse<ClinicDto>.Ok(dto!, "Medical facility created.");
     }
 
     public async Task<IReadOnlyList<ClinicStaffDto>> GetClinicStaffAsync(int clinicId, CancellationToken ct = default)
@@ -326,13 +358,91 @@ public class ClinicService : IClinicService
         entity.Latitude = request.Latitude;
         entity.Longitude = request.Longitude;
         entity.LogoUrl = request.LogoUrl;
-        entity.SpecialtyId = request.SpecialtyId;
+        var specialtyIds = NormalizeSpecialtyIds(request.SpecialtyIds, request.SpecialtyId);
+        entity.SpecialtyId = specialtyIds.Count > 0 ? specialtyIds[0] : null;
         entity.IsActive = request.IsActive;
         entity.UpdatedAt = DateTime.UtcNow;
 
         await _db.SaveChangesAsync(ct);
+        await SyncClinicSpecialtiesAsync(id, specialtyIds, ct);
+
         var dto = await GetByIdAsync(id, ct);
-        return ApiResponse<ClinicDto>.Ok(dto!, "Clinic updated.");
+        return ApiResponse<ClinicDto>.Ok(dto!, "Medical facility updated.");
+    }
+
+    private static List<int> NormalizeSpecialtyIds(List<int>? specialtyIds, int? fallbackSpecialtyId)
+    {
+        var result = new List<int>();
+        if (specialtyIds != null)
+        {
+            foreach (var sid in specialtyIds)
+            {
+                if (sid > 0 && !result.Contains(sid)) result.Add(sid);
+            }
+        }
+        if (fallbackSpecialtyId.HasValue && fallbackSpecialtyId.Value > 0 && !result.Contains(fallbackSpecialtyId.Value))
+        {
+            result.Insert(0, fallbackSpecialtyId.Value);
+        }
+        return result;
+    }
+
+    private static void EnsureLegacySpecialtyIncluded(ClinicDto dto)
+    {
+        if (dto.Specialties.Count == 0 && dto.SpecialtyId.HasValue && (!string.IsNullOrEmpty(dto.SpecialtyName) || !string.IsNullOrEmpty(dto.SpecialtyNameAr)))
+        {
+            dto.Specialties.Add(new ClinicSpecialtyItemDto
+            {
+                Id = dto.SpecialtyId.Value,
+                Name = dto.SpecialtyName ?? string.Empty,
+                NameAr = dto.SpecialtyNameAr
+            });
+            if (!dto.SpecialtyIds.Contains(dto.SpecialtyId.Value))
+            {
+                dto.SpecialtyIds.Add(dto.SpecialtyId.Value);
+            }
+        }
+    }
+
+    private async Task SyncClinicSpecialtiesAsync(int clinicId, List<int> desiredIds, CancellationToken ct)
+    {
+        var existing = await _db.ClinicSpecialties.IgnoreQueryFilters()
+            .Where(cs => cs.ClinicId == clinicId)
+            .ToListAsync(ct);
+
+        var desiredSet = desiredIds.ToHashSet();
+
+        foreach (var row in existing)
+        {
+            if (desiredSet.Contains(row.SpecialtyId))
+            {
+                if (row.IsDeleted)
+                {
+                    row.IsDeleted = false;
+                    row.DeletedAt = null;
+                }
+            }
+            else if (!row.IsDeleted)
+            {
+                row.IsDeleted = true;
+                row.DeletedAt = DateTime.UtcNow;
+            }
+        }
+
+        var existingIds = existing.Select(e => e.SpecialtyId).ToHashSet();
+        foreach (var sid in desiredIds)
+        {
+            if (!existingIds.Contains(sid))
+            {
+                _db.ClinicSpecialties.Add(new ClinicSpecialty
+                {
+                    ClinicId = clinicId,
+                    SpecialtyId = sid
+                });
+            }
+        }
+
+        await _db.SaveChangesAsync(ct);
     }
 
     public async Task<ApiResponse> DeleteAsync(int id, CancellationToken ct = default)

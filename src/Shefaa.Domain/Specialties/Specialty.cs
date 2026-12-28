@@ -20,4 +20,5 @@ public class Specialty : BaseEntity
     // Navigation
     public ICollection<Doctors.Doctor> Doctors { get; set; } = new List<Doctors.Doctor>();
     public ICollection<Clinics.Clinic> Clinics { get; set; } = new List<Clinics.Clinic>();
+    public ICollection<Clinics.ClinicSpecialty> ClinicSpecialties { get; set; } = new List<Clinics.ClinicSpecialty>();
 }

@@ -29,6 +29,7 @@ public class ShefaaDbContext : IdentityDbContext<ApplicationUser, ApplicationRol
     // Domain
     public DbSet<Specialty> Specialties => Set<Specialty>();
     public DbSet<Clinic> Clinics => Set<Clinic>();
+    public DbSet<ClinicSpecialty> ClinicSpecialties => Set<ClinicSpecialty>();
     public DbSet<ClinicDoctor> ClinicDoctors => Set<ClinicDoctor>();
     public DbSet<ClinicStaff> ClinicStaff => Set<ClinicStaff>();
 

@@ -548,6 +548,51 @@ namespace Shefaa.Infrastructure.Persistence.Migrations
                     b.ToTable("ClinicDoctors", (string)null);
                 });
 
+            modelBuilder.Entity("Shefaa.Domain.Clinics.ClinicSpecialty", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("ClinicId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("CreatedBy")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<DateTime?>("DeletedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("DeletedBy")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("bit");
+
+                    b.Property<int>("SpecialtyId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("UpdatedBy")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SpecialtyId");
+
+                    b.HasIndex("ClinicId", "SpecialtyId")
+                        .IsUnique();
+
+                    b.ToTable("ClinicSpecialties", (string)null);
+                });
+
             modelBuilder.Entity("Shefaa.Domain.Clinics.ClinicStaff", b =>
                 {
                     b.Property<int>("Id")
@@ -733,7 +778,7 @@ namespace Shefaa.Infrastructure.Persistence.Migrations
                         new
                         {
                             Id = "role-patient",
-                            CreatedAt = new DateTime(2026, 12, 15, 10, 2, 31, 396, DateTimeKind.Utc).AddTicks(3441),
+                            CreatedAt = new DateTime(2026, 12, 28, 8, 52, 22, 416, DateTimeKind.Utc).AddTicks(5082),
                             Description = "Default patient role",
                             Name = "Patient",
                             NormalizedName = "PATIENT",
@@ -742,7 +787,7 @@ namespace Shefaa.Infrastructure.Persistence.Migrations
                         new
                         {
                             Id = "role-doctor",
-                            CreatedAt = new DateTime(2026, 12, 15, 10, 2, 31, 396, DateTimeKind.Utc).AddTicks(3789),
+                            CreatedAt = new DateTime(2026, 12, 28, 8, 52, 22, 416, DateTimeKind.Utc).AddTicks(5479),
                             Description = "Doctor role",
                             Name = "Doctor",
                             NormalizedName = "DOCTOR",
@@ -751,7 +796,7 @@ namespace Shefaa.Infrastructure.Persistence.Migrations
                         new
                         {
                             Id = "role-clinicstaff",
-                            CreatedAt = new DateTime(2026, 12, 15, 10, 2, 31, 396, DateTimeKind.Utc).AddTicks(3791),
+                            CreatedAt = new DateTime(2026, 12, 28, 8, 52, 22, 416, DateTimeKind.Utc).AddTicks(5481),
                             Description = "Clinic staff role",
                             Name = "ClinicStaff",
                             NormalizedName = "CLINICSTAFF",
@@ -760,7 +805,7 @@ namespace Shefaa.Infrastructure.Persistence.Migrations
                         new
                         {
                             Id = "role-clinicadmin",
-                            CreatedAt = new DateTime(2026, 12, 15, 10, 2, 31, 396, DateTimeKind.Utc).AddTicks(3792),
+                            CreatedAt = new DateTime(2026, 12, 28, 8, 52, 22, 416, DateTimeKind.Utc).AddTicks(5483),
                             Description = "Clinic administrator",
                             Name = "ClinicAdmin",
                             NormalizedName = "CLINICADMIN",
@@ -769,7 +814,7 @@ namespace Shefaa.Infrastructure.Persistence.Migrations
                         new
                         {
                             Id = "role-sysadmin",
-                            CreatedAt = new DateTime(2026, 12, 15, 10, 2, 31, 396, DateTimeKind.Utc).AddTicks(3793),
+                            CreatedAt = new DateTime(2026, 12, 28, 8, 52, 22, 416, DateTimeKind.Utc).AddTicks(5484),
                             Description = "System administrator",
                             Name = "SystemAdmin",
                             NormalizedName = "SYSTEMADMIN",
@@ -1752,6 +1797,25 @@ namespace Shefaa.Infrastructure.Persistence.Migrations
                     b.Navigation("Doctor");
                 });
 
+            modelBuilder.Entity("Shefaa.Domain.Clinics.ClinicSpecialty", b =>
+                {
+                    b.HasOne("Shefaa.Domain.Clinics.Clinic", "Clinic")
+                        .WithMany("ClinicSpecialties")
+                        .HasForeignKey("ClinicId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Shefaa.Domain.Specialties.Specialty", "Specialty")
+                        .WithMany("ClinicSpecialties")
+                        .HasForeignKey("SpecialtyId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Clinic");
+
+                    b.Navigation("Specialty");
+                });
+
             modelBuilder.Entity("Shefaa.Domain.Clinics.ClinicStaff", b =>
                 {
                     b.HasOne("Shefaa.Domain.Clinics.Clinic", "Clinic")
@@ -1970,6 +2034,8 @@ namespace Shefaa.Infrastructure.Persistence.Migrations
 
                     b.Navigation("ClinicDoctors");
 
+                    b.Navigation("ClinicSpecialties");
+
                     b.Navigation("Staff");
                 });
 
@@ -2013,6 +2079,8 @@ namespace Shefaa.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("Shefaa.Domain.Specialties.Specialty", b =>
                 {
+                    b.Navigation("ClinicSpecialties");
+
                     b.Navigation("Clinics");
 
                     b.Navigation("Doctors");

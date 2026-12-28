@@ -41,6 +41,28 @@ public class ClinicConfiguration : IEntityTypeConfiguration<Clinic>
     }
 }
 
+public class ClinicSpecialtyConfiguration : IEntityTypeConfiguration<ClinicSpecialty>
+{
+    public void Configure(EntityTypeBuilder<ClinicSpecialty> builder)
+    {
+        builder.ToTable("ClinicSpecialties");
+        builder.HasKey(cs => cs.Id);
+        builder.ApplySoftDeleteFilter();
+
+        builder.HasOne(cs => cs.Clinic)
+            .WithMany(c => c.ClinicSpecialties)
+            .HasForeignKey(cs => cs.ClinicId)
+            .OnDelete(DeleteBehavior.Cascade);
+
+        builder.HasOne(cs => cs.Specialty)
+            .WithMany(s => s.ClinicSpecialties)
+            .HasForeignKey(cs => cs.SpecialtyId)
+            .OnDelete(DeleteBehavior.Cascade);
+
+        builder.HasIndex(cs => new { cs.ClinicId, cs.SpecialtyId }).IsUnique();
+    }
+}
+
 public class ClinicDoctorConfiguration : IEntityTypeConfiguration<ClinicDoctor>
 {
     public void Configure(EntityTypeBuilder<ClinicDoctor> builder)
